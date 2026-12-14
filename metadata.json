@@ -1,0 +1,6 @@
+{
+  "name": "A Fiancee",
+  "description": "A refined, respectful matrimonial and What Your Rights Own platform with verified profiles, private proposals, and community sponsorships.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

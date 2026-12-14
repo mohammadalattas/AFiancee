@@ -1,0 +1,379 @@
+{
+  "entities": {
+    "Profile": {
+      "title": "Profile",
+      "description": "Public discovery profile for a registered member on A Fiancee, excluding private email and credentials.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "Marital_Status_ID": { "type": "string", "minLength": 5, "maxLength": 24, "pattern": "^AF-[0-9]+$" },
+        "Full_Name": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "Gender": { "type": "string", "enum": ["Male", "Female"] },
+        "Profile_Intention": { "type": "string", "enum": ["Seeking Marriage", "Seeking Right Owned to be Married"] },
+        "Age": { "type": "integer" },
+        "Nationality": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "Belief": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "Country": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "City": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "Contact_Process": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "Who_They_Are": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "Past_Life": { "type": "string", "minLength": 0, "maxLength": 2000 },
+        "Looking_For": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "Marriage_Condition": { "type": "string", "minLength": 0, "maxLength": 2000 },
+        "Picture_Link": { "type": "string", "minLength": 0, "maxLength": 1000 },
+        "Video_Link": { "type": "string", "minLength": 0, "maxLength": 1000 },
+        "Video_Type": { "type": "string", "enum": ["", "auto", "youtube", "youtube_short", "video"] },
+        "Account_Status": { "type": "string", "enum": ["Active", "Deleted"] },
+        "Search_Visible": { "type": "boolean" },
+        "Max_Commitments": { "type": "integer" },
+        "Active_Commitments": { "type": "integer" },
+        "Ended_Commitments": { "type": "integer" },
+        "lastCommitmentId": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "uid",
+        "Marital_Status_ID",
+        "Full_Name",
+        "Gender",
+        "Profile_Intention",
+        "Age",
+        "Nationality",
+        "Belief",
+        "Country",
+        "City",
+        "Contact_Process",
+        "Who_They_Are",
+        "Past_Life",
+        "Looking_For",
+        "Marriage_Condition",
+        "Picture_Link",
+        "Video_Link",
+        "Video_Type",
+        "Account_Status",
+        "Search_Visible",
+        "Max_Commitments",
+        "Active_Commitments",
+        "Ended_Commitments",
+        "lastCommitmentId",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ProfileContact": {
+      "title": "ProfileContact",
+      "description": "Direct contact information for a member, accessible only to signed-in members.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "Contact_Info": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "Contact_Info", "updatedAt"]
+    },
+    "UserPrivate": {
+      "title": "UserPrivate",
+      "description": "Strictly owner-only private identity and security credentials.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "Registered_Email": { "type": "string", "minLength": 3, "maxLength": 254 },
+        "emailHash": { "type": "string", "minLength": 64, "maxLength": 64, "pattern": "^[a-f0-9]{64}$" },
+        "Security_Question": { "type": "string", "minLength": 3, "maxLength": 300 },
+        "Security_Answer_Hash": { "type": "string", "minLength": 64, "maxLength": 64, "pattern": "^[a-f0-9]{64}$" },
+        "Account_Status": { "type": "string", "enum": ["Active", "Deleted"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "uid",
+        "Registered_Email",
+        "emailHash",
+        "Security_Question",
+        "Security_Answer_Hash",
+        "Account_Status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "RecoveryChallenge": {
+      "title": "RecoveryChallenge",
+      "description": "Hash-keyed personal security question challenge for account access recovery.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "emailHash": { "type": "string", "minLength": 64, "maxLength": 64, "pattern": "^[a-f0-9]{64}$" },
+        "Security_Question": { "type": "string", "minLength": 3, "maxLength": 300 },
+        "Security_Answer_Hash": { "type": "string", "minLength": 64, "maxLength": 64, "pattern": "^[a-f0-9]{64}$" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "emailHash", "Security_Question", "Security_Answer_Hash", "updatedAt"]
+    },
+    "BlockedEmail": {
+      "title": "BlockedEmail",
+      "description": "Permanent registry of deleted account email hashes blocked from re-registration.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "emailHash": { "type": "string", "minLength": 64, "maxLength": 64, "pattern": "^[a-f0-9]{64}$" },
+        "blockedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "emailHash", "blockedAt"]
+    },
+    "PlatformCounter": {
+      "title": "PlatformCounter",
+      "description": "Atomic platform-wide sequential ID counter and live statistics.",
+      "type": "object",
+      "properties": {
+        "nextMaritalSeq": { "type": "integer" },
+        "Total_Users": { "type": "integer" },
+        "Active_Users": { "type": "integer" },
+        "Total_Advertisements": { "type": "integer" },
+        "Active_Advertisements": { "type": "integer" },
+        "Total_Proposals": { "type": "integer" },
+        "Active_Commitments": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "nextMaritalSeq",
+        "Total_Users",
+        "Active_Users",
+        "Total_Advertisements",
+        "Active_Advertisements",
+        "Total_Proposals",
+        "Active_Commitments",
+        "updatedAt"
+      ]
+    },
+    "Proposal": {
+      "title": "Proposal",
+      "description": "Private marriage or Right Owned proposal between two authenticated members.",
+      "type": "object",
+      "properties": {
+        "proposalId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "senderMaritalId": { "type": "string", "minLength": 5, "maxLength": 24, "pattern": "^AF-[0-9]+$" },
+        "receiverUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "receiverName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "receiverMaritalId": { "type": "string", "minLength": 5, "maxLength": 24, "pattern": "^AF-[0-9]+$" },
+        "participants": { "type": "array" },
+        "intention": { "type": "string", "enum": ["Seeking Marriage", "Seeking Right Owned to be Married"] },
+        "message": { "type": "string", "minLength": 5, "maxLength": 3000 },
+        "status": { "type": "string", "enum": ["Pending", "Accepted", "Rejected", "Cancelled"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "proposalId",
+        "senderUid",
+        "senderName",
+        "senderMaritalId",
+        "receiverUid",
+        "receiverName",
+        "receiverMaritalId",
+        "participants",
+        "intention",
+        "message",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Commitment": {
+      "title": "Commitment",
+      "description": "Active or historical commitment created when a proposal is accepted.",
+      "type": "object",
+      "properties": {
+        "commitmentId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "proposalId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "partnerAUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "partnerAName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "partnerAMaritalId": { "type": "string", "minLength": 5, "maxLength": 24, "pattern": "^AF-[0-9]+$" },
+        "partnerBUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "partnerBName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "partnerBMaritalId": { "type": "string", "minLength": 5, "maxLength": 24, "pattern": "^AF-[0-9]+$" },
+        "participants": { "type": "array" },
+        "intention": { "type": "string", "enum": ["Seeking Marriage", "Seeking Right Owned to be Married"] },
+        "status": { "type": "string", "enum": ["Active", "Not Committed Anymore"] },
+        "startedAt": { "type": "string", "format": "date-time" },
+        "endedAt": { "type": "string", "format": "date-time" },
+        "endedBy": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "commitmentId",
+        "proposalId",
+        "partnerAUid",
+        "partnerAName",
+        "partnerAMaritalId",
+        "partnerBUid",
+        "partnerBName",
+        "partnerBMaritalId",
+        "participants",
+        "intention",
+        "status",
+        "startedAt",
+        "updatedAt"
+      ]
+    },
+    "ActiveCommitmentPair": {
+      "title": "ActiveCommitmentPair",
+      "description": "Deterministic lock document preventing duplicate active commitments between the same two members.",
+      "type": "object",
+      "properties": {
+        "pairKey": { "type": "string", "minLength": 3, "maxLength": 260, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "commitmentId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "participants": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["pairKey", "commitmentId", "participants", "createdAt"]
+    },
+    "Advertisement": {
+      "title": "Advertisement",
+      "description": "Sponsored 30-day advertisement card ($100/month via PayPal) with moderation status.",
+      "type": "object",
+      "properties": {
+        "adId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "targetProfileUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "advertiserName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "advertiserMaritalId": { "type": "string", "minLength": 5, "maxLength": 24, "pattern": "^AF-[0-9]+$" },
+        "title": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "note": { "type": "string", "minLength": 2, "maxLength": 1000 },
+        "mediaType": { "type": "string", "enum": ["auto", "youtube", "youtube_short", "video", "image"] },
+        "mediaUrl": { "type": "string", "minLength": 0, "maxLength": 1000 },
+        "paypalTransactionRef": { "type": "string", "minLength": 3, "maxLength": 120 },
+        "amountUsd": { "type": "number" },
+        "Start_Date": { "type": "string", "format": "date-time" },
+        "End_Date": { "type": "string", "format": "date-time" },
+        "Ad_Status": { "type": "string", "enum": ["Active", "Expired", "Reported_Removed"] },
+        "reportedBy": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "reportReason": { "type": "string", "minLength": 0, "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "adId",
+        "ownerUid",
+        "targetProfileUid",
+        "advertiserName",
+        "advertiserMaritalId",
+        "title",
+        "note",
+        "mediaType",
+        "mediaUrl",
+        "paypalTransactionRef",
+        "amountUsd",
+        "Start_Date",
+        "End_Date",
+        "Ad_Status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Report": {
+      "title": "Report",
+      "description": "Moderation report filed when an advertisement violates community guidelines.",
+      "type": "object",
+      "properties": {
+        "reportId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "adId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "reporterUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "reason": { "type": "string", "enum": ["Nudity", "Sexual Content", "Profanity / Bad Language"] },
+        "details": { "type": "string", "minLength": 0, "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["reportId", "adId", "reporterUid", "reason", "details", "createdAt"]
+    },
+    "AdminEntry": {
+      "title": "AdminEntry",
+      "description": "Email-keyed admin access entry managed by bootstrapped or delegated admins.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "minLength": 3, "maxLength": 254 },
+        "addedBy": { "type": "string", "minLength": 3, "maxLength": 254 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "addedBy", "createdAt"]
+    },
+    "PayPalConfig": {
+      "title": "PayPalConfig",
+      "description": "Admin-editable PayPal Hosted Button checkout settings for $100/month sponsored cards.",
+      "type": "object",
+      "properties": {
+        "hostedButtonId": { "type": "string", "minLength": 3, "maxLength": 120 },
+        "sdkClientId": { "type": "string", "minLength": 10, "maxLength": 300 },
+        "currency": { "type": "string", "minLength": 3, "maxLength": 10 },
+        "amountUsd": { "type": "number" },
+        "fallbackCheckoutUrl": { "type": "string", "minLength": 0, "maxLength": 500 },
+        "updatedBy": { "type": "string", "minLength": 3, "maxLength": 254 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "hostedButtonId",
+        "sdkClientId",
+        "currency",
+        "amountUsd",
+        "fallbackCheckoutUrl",
+        "updatedBy",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/profiles/{profileId}": {
+      "schema": { "$ref": "#/entities/Profile" },
+      "description": "Public discovery profiles without private email or credentials."
+    },
+    "/profile_contacts/{profileId}": {
+      "schema": { "$ref": "#/entities/ProfileContact" },
+      "description": "Direct contact details restricted to signed-in users."
+    },
+    "/users_private/{userId}": {
+      "schema": { "$ref": "#/entities/UserPrivate" },
+      "description": "Owner-only private account data including locked Registered_Email and hashed security answer."
+    },
+    "/recovery_challenges/{emailHash}": {
+      "schema": { "$ref": "#/entities/RecoveryChallenge" },
+      "description": "SHA-256 email-hash-keyed security question challenge for access recovery."
+    },
+    "/blocked_emails/{emailHash}": {
+      "schema": { "$ref": "#/entities/BlockedEmail" },
+      "description": "Permanent blocked email registry preventing re-registration of deleted accounts."
+    },
+    "/counters/{counterId}": {
+      "schema": { "$ref": "#/entities/PlatformCounter" },
+      "description": "Atomic sequential ID and live platform statistics counters."
+    },
+    "/proposals/{proposalId}": {
+      "schema": { "$ref": "#/entities/Proposal" },
+      "description": "Private marriage or Right Owned proposals visible only to sender and receiver."
+    },
+    "/commitments/{commitmentId}": {
+      "schema": { "$ref": "#/entities/Commitment" },
+      "description": "Active and historical commitments visible only to participating partners."
+    },
+    "/active_commitment_pairs/{pairKey}": {
+      "schema": { "$ref": "#/entities/ActiveCommitmentPair" },
+      "description": "Pair lock preventing duplicate active commitments between the same two users."
+    },
+    "/advertisements/{adId}": {
+      "schema": { "$ref": "#/entities/Advertisement" },
+      "description": "30-day sponsored member advertisements."
+    },
+    "/reports/{reportId}": {
+      "schema": { "$ref": "#/entities/Report" },
+      "description": "Advertisement moderation reports."
+    },
+    "/admins_by_email/{adminEmail}": {
+      "schema": { "$ref": "#/entities/AdminEntry" },
+      "description": "Authorized platform admin emails."
+    },
+    "/config/{configId}": {
+      "schema": { "$ref": "#/entities/PayPalConfig" },
+      "description": "Platform configuration including admin-editable PayPal checkout settings."
+    }
+  }
+}

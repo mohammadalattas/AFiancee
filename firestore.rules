@@ -1,0 +1,770 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net: Deny everything by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Global Helpers
+    // -------------------------------------------------------------------------
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isPrimaryAdminEmail(emailStr) {
+      return hashing.sha256(emailStr.lower().toUtf8()).toHexString().lower()
+        == 'b8e5e816568bf42d1a9bede52dcb6652facda89cc688d26da77bb0594d636a2e';
+    }
+
+    function isAdmin() {
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && (
+          isPrimaryAdminEmail(request.auth.token.email)
+          || exists(/databases/$(database)/documents/admins_by_email/$(request.auth.token.email.lower()))
+        );
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidPairKey(key) {
+      return key is string && key.size() >= 3 && key.size() <= 260 && key.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidSha256(h) {
+      return h is string && h.size() == 64 && h.matches('^[a-f0-9]{64}$');
+    }
+
+    function isValidMaritalId(mid) {
+      return mid is string && mid.size() >= 5 && mid.size() <= 24 && mid.matches('^AF-[0-9]+$');
+    }
+
+    function isValidStr(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidParticipants(listVal) {
+      return listVal is list
+        && listVal.size() == 2
+        && isValidId(listVal[0])
+        && isValidId(listVal[1])
+        && listVal[0] != listVal[1];
+    }
+
+    // -------------------------------------------------------------------------
+    // Entity Validation Blueprints
+    // -------------------------------------------------------------------------
+    function isValidProfile(data) {
+      return data.keys().hasAll([
+          'uid', 'Marital_Status_ID', 'Full_Name', 'Gender', 'Profile_Intention',
+          'Age', 'Nationality', 'Belief', 'Country', 'City', 'Contact_Process',
+          'Who_They_Are', 'Past_Life', 'Looking_For', 'Marriage_Condition',
+          'Picture_Link', 'Video_Link', 'Video_Type', 'Account_Status',
+          'Search_Visible', 'Max_Commitments', 'Active_Commitments',
+          'Ended_Commitments', 'lastCommitmentId', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'Marital_Status_ID', 'Full_Name', 'Gender', 'Profile_Intention',
+          'Age', 'Nationality', 'Belief', 'Country', 'City', 'Contact_Process',
+          'Who_They_Are', 'Past_Life', 'Looking_For', 'Marriage_Condition',
+          'Picture_Link', 'Video_Link', 'Video_Type', 'Account_Status',
+          'Search_Visible', 'Max_Commitments', 'Active_Commitments',
+          'Ended_Commitments', 'lastCommitmentId', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && isValidMaritalId(data.Marital_Status_ID)
+        && isValidStr(data.Full_Name, 2, 120)
+        && data.Gender in ['Male', 'Female']
+        && data.Profile_Intention in ['Seeking Marriage', 'Seeking Right Owned to be Married']
+        && data.Age is int && data.Age >= 18 && data.Age <= 120
+        && isValidStr(data.Nationality, 2, 80)
+        && isValidStr(data.Belief, 2, 80)
+        && isValidStr(data.Country, 2, 80)
+        && isValidStr(data.City, 1, 80)
+        && isValidStr(data.Contact_Process, 1, 500)
+        && isValidStr(data.Who_They_Are, 1, 2000)
+        && isValidStr(data.Past_Life, 0, 2000)
+        && isValidStr(data.Looking_For, 1, 2000)
+        && isValidStr(data.Marriage_Condition, 0, 2000)
+        && isValidStr(data.Picture_Link, 0, 1000)
+        && isValidStr(data.Video_Link, 0, 1000)
+        && data.Video_Type in ['', 'auto', 'youtube', 'youtube_short', 'video']
+        && data.Account_Status in ['Active', 'Deleted']
+        && data.Search_Visible is bool
+        && data.Max_Commitments is int
+        && ((data.Gender == 'Male' && data.Max_Commitments == 4) || (data.Gender == 'Female' && data.Max_Commitments == 1))
+        && data.Active_Commitments is int && data.Active_Commitments >= 0 && data.Active_Commitments <= data.Max_Commitments
+        && data.Ended_Commitments is int && data.Ended_Commitments >= 0
+        && (data.lastCommitmentId == '' || isValidId(data.lastCommitmentId))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidProfileContact(data) {
+      return data.keys().hasAll(['uid', 'Contact_Info', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'Contact_Info', 'updatedAt'])
+        && isValidId(data.uid)
+        && isValidStr(data.Contact_Info, 1, 500)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserPrivate(data) {
+      return data.keys().hasAll([
+          'uid', 'Registered_Email', 'emailHash', 'Security_Question',
+          'Security_Answer_Hash', 'Account_Status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'Registered_Email', 'emailHash', 'Security_Question',
+          'Security_Answer_Hash', 'Account_Status', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && isValidStr(data.Registered_Email, 3, 254)
+        && isValidSha256(data.emailHash)
+        && isValidStr(data.Security_Question, 3, 300)
+        && isValidSha256(data.Security_Answer_Hash)
+        && data.Account_Status in ['Active', 'Deleted']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRecoveryChallenge(data) {
+      return data.keys().hasAll(['uid', 'emailHash', 'Security_Question', 'Security_Answer_Hash', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'emailHash', 'Security_Question', 'Security_Answer_Hash', 'updatedAt'])
+        && isValidId(data.uid)
+        && isValidSha256(data.emailHash)
+        && isValidStr(data.Security_Question, 3, 300)
+        && isValidSha256(data.Security_Answer_Hash)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBlockedEmail(data) {
+      return data.keys().hasAll(['uid', 'emailHash', 'blockedAt'])
+        && data.keys().hasOnly(['uid', 'emailHash', 'blockedAt'])
+        && isValidId(data.uid)
+        && isValidSha256(data.emailHash)
+        && data.blockedAt is timestamp;
+    }
+
+    function isValidPlatformCounter(data) {
+      return data.keys().hasAll([
+          'nextMaritalSeq', 'Total_Users', 'Active_Users',
+          'Total_Advertisements', 'Active_Advertisements',
+          'Total_Proposals', 'Active_Commitments', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'nextMaritalSeq', 'Total_Users', 'Active_Users',
+          'Total_Advertisements', 'Active_Advertisements',
+          'Total_Proposals', 'Active_Commitments', 'updatedAt'
+        ])
+        && data.nextMaritalSeq is int && data.nextMaritalSeq >= 1000
+        && data.Total_Users is int && data.Total_Users >= 0
+        && data.Active_Users is int && data.Active_Users >= 0
+        && data.Total_Advertisements is int && data.Total_Advertisements >= 0
+        && data.Active_Advertisements is int && data.Active_Advertisements >= 0
+        && data.Total_Proposals is int && data.Total_Proposals >= 0
+        && data.Active_Commitments is int && data.Active_Commitments >= 0
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidProposal(data) {
+      return data.keys().hasAll([
+          'proposalId', 'senderUid', 'senderName', 'senderMaritalId',
+          'receiverUid', 'receiverName', 'receiverMaritalId',
+          'participants', 'intention', 'message', 'status',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'proposalId', 'senderUid', 'senderName', 'senderMaritalId',
+          'receiverUid', 'receiverName', 'receiverMaritalId',
+          'participants', 'intention', 'message', 'status',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.proposalId)
+        && isValidId(data.senderUid)
+        && isValidStr(data.senderName, 1, 120)
+        && isValidMaritalId(data.senderMaritalId)
+        && isValidId(data.receiverUid)
+        && isValidStr(data.receiverName, 1, 120)
+        && isValidMaritalId(data.receiverMaritalId)
+        && data.senderUid != data.receiverUid
+        && isValidParticipants(data.participants)
+        && data.senderUid in data.participants
+        && data.receiverUid in data.participants
+        && data.intention in ['Seeking Marriage', 'Seeking Right Owned to be Married']
+        && isValidStr(data.message, 5, 3000)
+        && data.status in ['Pending', 'Accepted', 'Rejected', 'Cancelled']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCommitment(data) {
+      return data.keys().hasAll([
+          'commitmentId', 'proposalId', 'partnerAUid', 'partnerAName', 'partnerAMaritalId',
+          'partnerBUid', 'partnerBName', 'partnerBMaritalId', 'participants',
+          'intention', 'status', 'startedAt', 'endedAt', 'endedBy', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'commitmentId', 'proposalId', 'partnerAUid', 'partnerAName', 'partnerAMaritalId',
+          'partnerBUid', 'partnerBName', 'partnerBMaritalId', 'participants',
+          'intention', 'status', 'startedAt', 'endedAt', 'endedBy', 'updatedAt'
+        ])
+        && isValidId(data.commitmentId)
+        && isValidId(data.proposalId)
+        && isValidId(data.partnerAUid)
+        && isValidStr(data.partnerAName, 1, 120)
+        && isValidMaritalId(data.partnerAMaritalId)
+        && isValidId(data.partnerBUid)
+        && isValidStr(data.partnerBName, 1, 120)
+        && isValidMaritalId(data.partnerBMaritalId)
+        && data.partnerAUid != data.partnerBUid
+        && isValidParticipants(data.participants)
+        && data.partnerAUid in data.participants
+        && data.partnerBUid in data.participants
+        && data.intention in ['Seeking Marriage', 'Seeking Right Owned to be Married']
+        && data.status in ['Active', 'Not Committed Anymore']
+        && data.startedAt is timestamp
+        && (data.endedAt == null || data.endedAt is timestamp)
+        && (data.endedBy == null || isValidId(data.endedBy))
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidActiveCommitmentPair(data) {
+      return data.keys().hasAll(['pairKey', 'commitmentId', 'participants', 'createdAt'])
+        && data.keys().hasOnly(['pairKey', 'commitmentId', 'participants', 'createdAt'])
+        && isValidPairKey(data.pairKey)
+        && isValidId(data.commitmentId)
+        && isValidParticipants(data.participants)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAdvertisement(data) {
+      return data.keys().hasAll([
+          'adId', 'ownerUid', 'targetProfileUid', 'advertiserName', 'advertiserMaritalId',
+          'title', 'note', 'mediaType', 'mediaUrl', 'paypalTransactionRef',
+          'amountUsd', 'Start_Date', 'End_Date', 'Ad_Status',
+          'reportedBy', 'reportReason', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'adId', 'ownerUid', 'targetProfileUid', 'advertiserName', 'advertiserMaritalId',
+          'title', 'note', 'mediaType', 'mediaUrl', 'paypalTransactionRef',
+          'amountUsd', 'Start_Date', 'End_Date', 'Ad_Status',
+          'reportedBy', 'reportReason', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.adId)
+        && isValidId(data.ownerUid)
+        && isValidId(data.targetProfileUid)
+        && isValidStr(data.advertiserName, 1, 120)
+        && isValidMaritalId(data.advertiserMaritalId)
+        && isValidStr(data.title, 2, 160)
+        && isValidStr(data.note, 2, 1000)
+        && data.mediaType in ['auto', 'youtube', 'youtube_short', 'video', 'image']
+        && isValidStr(data.mediaUrl, 0, 1000)
+        && isValidStr(data.paypalTransactionRef, 3, 120)
+        && data.amountUsd is number && data.amountUsd >= 1
+        && data.Start_Date is timestamp
+        && data.End_Date is timestamp
+        && data.End_Date > data.Start_Date
+        && data.Ad_Status in ['Active', 'Expired', 'Reported_Removed']
+        && (data.reportedBy == null || isValidId(data.reportedBy))
+        && (data.reportReason == null || isValidStr(data.reportReason, 1, 120))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidReport(data) {
+      return data.keys().hasAll(['reportId', 'adId', 'reporterUid', 'reason', 'details', 'createdAt'])
+        && data.keys().hasOnly(['reportId', 'adId', 'reporterUid', 'reason', 'details', 'createdAt'])
+        && isValidId(data.reportId)
+        && isValidId(data.adId)
+        && isValidId(data.reporterUid)
+        && data.reason in ['Nudity', 'Sexual Content', 'Profanity / Bad Language']
+        && isValidStr(data.details, 0, 1000)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAdminEntry(data) {
+      return data.keys().hasAll(['email', 'addedBy', 'createdAt'])
+        && data.keys().hasOnly(['email', 'addedBy', 'createdAt'])
+        && isValidStr(data.email, 3, 254)
+        && isValidStr(data.addedBy, 3, 254)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidPayPalConfig(data) {
+      return data.keys().hasAll([
+          'hostedButtonId', 'sdkClientId', 'currency',
+          'amountUsd', 'fallbackCheckoutUrl', 'updatedBy', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'hostedButtonId', 'sdkClientId', 'currency',
+          'amountUsd', 'fallbackCheckoutUrl', 'updatedBy', 'updatedAt'
+        ])
+        && isValidStr(data.hostedButtonId, 3, 120)
+        && isValidStr(data.sdkClientId, 10, 300)
+        && isValidStr(data.currency, 3, 10)
+        && data.amountUsd is number && data.amountUsd >= 1
+        && isValidStr(data.fallbackCheckoutUrl, 0, 500)
+        && isValidStr(data.updatedBy, 3, 254)
+        && data.updatedAt is timestamp;
+    }
+
+    function isAtomicCommitmentSync(profileId, commitmentId) {
+      let cAfter = getAfter(/databases/$(database)/documents/commitments/$(commitmentId)).data;
+      return isValidId(commitmentId)
+        && profileId in cAfter.participants
+        && request.auth.uid in cAfter.participants
+        && cAfter.updatedAt == request.time;
+    }
+
+    // -------------------------------------------------------------------------
+    // Collection Rules
+    // -------------------------------------------------------------------------
+
+    match /test/{docId} {
+      allow get: if docId == 'connection';
+      allow list, write: if false;
+    }
+
+    // Authorized Admin Emails Registry
+    match /admins_by_email/{adminEmail} {
+      allow get: if isSignedIn()
+        && request.auth.token.email_verified == true
+        && isValidStr(adminEmail, 3, 254)
+        && (request.auth.token.email.lower() == adminEmail || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isAdmin()
+        && isValidStr(adminEmail, 3, 254)
+        && isValidAdminEntry(incoming())
+        && incoming().email == adminEmail
+        && incoming().addedBy == request.auth.token.email.lower()
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isAdmin() && !isPrimaryAdminEmail(adminEmail);
+    }
+
+    // Platform Config (PayPal Hosted Button Config editable strictly by Admins)
+    match /config/{configId} {
+      allow get: if configId == 'paypal';
+      allow list: if false;
+      allow create, update: if isAdmin()
+        && configId == 'paypal'
+        && isValidPayPalConfig(incoming())
+        && incoming().updatedBy == request.auth.token.email.lower()
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    // Public Discovery Profiles (No email/credentials stored here)
+    match /profiles/{profileId} {
+      allow get: if isValidId(profileId) && (
+        (existing().Account_Status == 'Active' && existing().Search_Visible == true)
+        || isOwner(profileId)
+        || isAdmin()
+      );
+      allow list: if (existing().Account_Status == 'Active' && existing().Search_Visible == true)
+        || (isSignedIn() && existing().uid == request.auth.uid)
+        || isAdmin();
+
+      allow create: if isOwner(profileId)
+        && isValidId(profileId)
+        && isValidProfile(incoming())
+        && incoming().uid == request.auth.uid
+        && incoming().Account_Status == 'Active'
+        && incoming().Active_Commitments == 0
+        && incoming().Ended_Commitments == 0
+        && incoming().lastCommitmentId == ''
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isSignedIn()
+        && isValidId(profileId)
+        && isValidProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().Marital_Status_ID == existing().Marital_Status_ID
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action 0: Admin moderation override (hide/suspend or restore visibility)
+          (
+            isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'Search_Visible', 'Account_Status', 'Who_They_Are', 'Picture_Link', 'Video_Link', 'Video_Type', 'updatedAt'
+            ])
+          )
+          // Action 1: Owner updates editable profile fields (Full_Name & City remain locked)
+          || (
+            existing().Account_Status == 'Active'
+            && isOwner(profileId)
+            && incoming().Account_Status == 'Active'
+            && incoming().Full_Name == existing().Full_Name
+            && incoming().City == existing().City
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'Gender', 'Profile_Intention', 'Age', 'Nationality', 'Belief',
+              'Country', 'Contact_Process', 'Who_They_Are', 'Past_Life',
+              'Looking_For', 'Marriage_Condition', 'Picture_Link',
+              'Video_Link', 'Video_Type', 'Max_Commitments', 'Search_Visible', 'updatedAt'
+            ])
+          )
+          // Action 2: Owner deletes account (marks Deleted, hides from search, anonymizes bio fields)
+          || (
+            existing().Account_Status == 'Active'
+            && isOwner(profileId)
+            && incoming().Account_Status == 'Deleted'
+            && incoming().Search_Visible == false
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'Full_Name', 'City', 'Country', 'Nationality', 'Belief',
+              'Contact_Process', 'Who_They_Are', 'Past_Life', 'Looking_For',
+              'Marriage_Condition', 'Picture_Link', 'Video_Link', 'Video_Type',
+              'Account_Status', 'Search_Visible', 'updatedAt'
+            ])
+          )
+          // Action 3: Atomic commitment counter & Search_Visible update via transaction
+          || (
+            existing().Account_Status == 'Active'
+            && incoming().Full_Name == existing().Full_Name
+            && incoming().City == existing().City
+            && incoming().Account_Status == existing().Account_Status
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'Active_Commitments', 'Ended_Commitments', 'Search_Visible', 'lastCommitmentId', 'updatedAt'
+            ])
+            && (
+              (incoming().Active_Commitments == existing().Active_Commitments + 1
+                && incoming().Ended_Commitments == existing().Ended_Commitments)
+              || (incoming().Active_Commitments == existing().Active_Commitments - 1
+                && incoming().Ended_Commitments == existing().Ended_Commitments + 1)
+            )
+            && isAtomicCommitmentSync(profileId, incoming().lastCommitmentId)
+          )
+        );
+
+      allow delete: if false;
+    }
+
+    // Direct Contact Info (Authenticated members only; no list scraping)
+    match /profile_contacts/{profileId} {
+      allow get: if isSignedIn() && isValidId(profileId);
+      allow list: if false;
+      allow create: if isOwner(profileId)
+        && isValidId(profileId)
+        && isValidProfileContact(incoming())
+        && incoming().uid == request.auth.uid
+        && incoming().updatedAt == request.time;
+      allow update: if isOwner(profileId)
+        && isValidId(profileId)
+        && isValidProfileContact(incoming())
+        && incoming().uid == existing().uid
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['Contact_Info', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // Private User Identity & Security Credentials (Owner-only or Admin moderation)
+    match /users_private/{userId} {
+      allow get: if (isOwner(userId) || isAdmin()) && isValidId(userId);
+      allow list: if false;
+      allow create: if isOwner(userId)
+        && isValidId(userId)
+        && isValidUserPrivate(incoming())
+        && incoming().uid == request.auth.uid
+        && incoming().Account_Status == 'Active'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && !exists(/databases/$(database)/documents/blocked_emails/$(incoming().emailHash));
+      allow update: if (isOwner(userId) || isAdmin())
+        && isValidId(userId)
+        && isValidUserPrivate(incoming())
+        && incoming().uid == existing().uid
+        && incoming().Registered_Email == existing().Registered_Email
+        && incoming().emailHash == existing().emailHash
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            existing().Account_Status == 'Active'
+            && isOwner(userId)
+            && incoming().Account_Status == 'Active'
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'Security_Question', 'Security_Answer_Hash', 'updatedAt'
+            ])
+          )
+          || (
+            incoming().Account_Status in ['Active', 'Deleted']
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'Account_Status', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if false;
+    }
+
+    // Hash-keyed Recovery Challenge (Exact get by SHA-256 email hash only)
+    match /recovery_challenges/{emailHash} {
+      allow get: if isValidSha256(emailHash);
+      allow list: if false;
+      allow create: if isSignedIn()
+        && isValidSha256(emailHash)
+        && isValidRecoveryChallenge(incoming())
+        && incoming().uid == request.auth.uid
+        && incoming().emailHash == emailHash
+        && incoming().updatedAt == request.time;
+      allow update: if isSignedIn()
+        && isValidSha256(emailHash)
+        && isValidRecoveryChallenge(incoming())
+        && existing().uid == request.auth.uid
+        && incoming().uid == existing().uid
+        && incoming().emailHash == existing().emailHash
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'Security_Question', 'Security_Answer_Hash', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    // Permanent Blocked Email Registry (Exact get check only; permanent on delete or admin block)
+    match /blocked_emails/{emailHash} {
+      allow get: if isValidSha256(emailHash);
+      allow list: if false;
+      allow create: if isSignedIn()
+        && isValidSha256(emailHash)
+        && isValidBlockedEmail(incoming())
+        && (incoming().uid == request.auth.uid || isAdmin())
+        && incoming().emailHash == emailHash
+        && incoming().blockedAt == request.time;
+      allow update: if false;
+      allow delete: if isAdmin() && isValidSha256(emailHash);
+    }
+
+    // Atomic Platform Counters & Statistics
+    match /counters/{counterId} {
+      allow get: if counterId == 'platform';
+      allow list: if false;
+      allow create: if isSignedIn()
+        && counterId == 'platform'
+        && isValidPlatformCounter(incoming())
+        && incoming().nextMaritalSeq <= 1001
+        && incoming().Total_Users <= 1
+        && incoming().Active_Users <= 1
+        && incoming().Total_Advertisements <= 1
+        && incoming().Active_Advertisements <= 1
+        && incoming().Total_Proposals <= 1
+        && incoming().Active_Commitments <= 1
+        && incoming().updatedAt == request.time;
+      allow update: if isSignedIn()
+        && counterId == 'platform'
+        && isValidPlatformCounter(incoming())
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            incoming().nextMaritalSeq >= existing().nextMaritalSeq
+            && incoming().nextMaritalSeq <= existing().nextMaritalSeq + 1
+            && incoming().Total_Users >= existing().Total_Users
+            && incoming().Total_Users <= existing().Total_Users + 1
+            && incoming().Active_Users >= existing().Active_Users - 1
+            && incoming().Active_Users <= existing().Active_Users + 1
+            && incoming().Total_Advertisements >= existing().Total_Advertisements
+            && incoming().Total_Advertisements <= existing().Total_Advertisements + 1
+            && incoming().Active_Advertisements >= 0
+            && incoming().Active_Advertisements <= existing().Active_Advertisements + 1
+            && incoming().Total_Proposals >= existing().Total_Proposals
+            && incoming().Total_Proposals <= existing().Total_Proposals + 1
+            && incoming().Active_Commitments >= existing().Active_Commitments - 1
+            && incoming().Active_Commitments <= existing().Active_Commitments + 1
+          )
+        );
+      allow delete: if false;
+    }
+
+    // Private Proposals (Strictly between sender and receiver)
+    match /proposals/{proposalId} {
+      allow get: if isSignedIn()
+        && isValidId(proposalId)
+        && request.auth.uid in existing().participants;
+      allow list: if isSignedIn()
+        && request.auth.uid in existing().participants;
+
+      allow create: if isSignedIn()
+        && isValidId(proposalId)
+        && isValidProposal(incoming())
+        && incoming().proposalId == proposalId
+        && incoming().senderUid == request.auth.uid
+        && incoming().status == 'Pending'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/profiles/$(incoming().senderUid))
+        && exists(/databases/$(database)/documents/profiles/$(incoming().receiverUid));
+
+      allow update: if isSignedIn()
+        && isValidId(proposalId)
+        && isValidProposal(incoming())
+        && existing().status == 'Pending'
+        && incoming().proposalId == existing().proposalId
+        && incoming().senderUid == existing().senderUid
+        && incoming().receiverUid == existing().receiverUid
+        && incoming().participants == existing().participants
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+        && (
+          (request.auth.uid == existing().receiverUid && incoming().status in ['Accepted', 'Rejected'])
+          || (request.auth.uid == existing().senderUid && incoming().status == 'Cancelled')
+        );
+
+      allow delete: if false;
+    }
+
+    // Active & Historical Commitments (Strictly between participating partners)
+    match /commitments/{commitmentId} {
+      allow get: if isSignedIn()
+        && isValidId(commitmentId)
+        && request.auth.uid in existing().participants;
+      allow list: if isSignedIn()
+        && request.auth.uid in existing().participants;
+
+      allow create: if isSignedIn()
+        && isValidId(commitmentId)
+        && isValidCommitment(incoming())
+        && incoming().commitmentId == commitmentId
+        && request.auth.uid in incoming().participants
+        && incoming().status == 'Active'
+        && incoming().endedAt == null
+        && incoming().endedBy == null
+        && incoming().startedAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/proposals/$(incoming().proposalId));
+
+      allow update: if isSignedIn()
+        && isValidId(commitmentId)
+        && isValidCommitment(incoming())
+        && request.auth.uid in existing().participants
+        && existing().status == 'Active'
+        && incoming().status == 'Not Committed Anymore'
+        && incoming().commitmentId == existing().commitmentId
+        && incoming().proposalId == existing().proposalId
+        && incoming().partnerAUid == existing().partnerAUid
+        && incoming().partnerBUid == existing().partnerBUid
+        && incoming().participants == existing().participants
+        && incoming().startedAt == existing().startedAt
+        && incoming().endedAt == request.time
+        && incoming().endedBy == request.auth.uid
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'endedAt', 'endedBy', 'updatedAt'
+        ]);
+
+      allow delete: if false;
+    }
+
+    // Active Commitment Pair Lock (Prevents duplicate active commitments)
+    match /active_commitment_pairs/{pairKey} {
+      allow get: if isSignedIn() && isValidPairKey(pairKey);
+      allow list: if false;
+      allow create: if isSignedIn()
+        && isValidPairKey(pairKey)
+        && isValidActiveCommitmentPair(incoming())
+        && incoming().pairKey == pairKey
+        && request.auth.uid in incoming().participants
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isSignedIn()
+        && isValidPairKey(pairKey)
+        && request.auth.uid in existing().participants;
+    }
+
+    // 30-Day Sponsored Advertisements ($100 / month)
+    match /advertisements/{adId} {
+      allow get: if isValidId(adId) && (
+        existing().Ad_Status == 'Active'
+        || (isSignedIn() && existing().ownerUid == request.auth.uid)
+        || isAdmin()
+      );
+      allow list: if existing().Ad_Status == 'Active'
+        || (isSignedIn() && existing().ownerUid == request.auth.uid)
+        || isAdmin();
+
+      allow create: if isSignedIn()
+        && isValidId(adId)
+        && isValidAdvertisement(incoming())
+        && incoming().adId == adId
+        && incoming().ownerUid == request.auth.uid
+        && incoming().Ad_Status == 'Active'
+        && incoming().reportedBy == null
+        && incoming().reportReason == null
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isSignedIn()
+        && isValidId(adId)
+        && isValidAdvertisement(incoming())
+        && incoming().adId == existing().adId
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().paypalTransactionRef == existing().paypalTransactionRef
+        && incoming().Start_Date == existing().Start_Date
+        && incoming().End_Date == existing().End_Date
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action 0: Admin moderation override (restore or remove)
+          (
+            isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'Ad_Status', 'reportedBy', 'reportReason', 'updatedAt'
+            ])
+          )
+          // Action 1: Owner expires/deactivates their own active ad
+          || (
+            existing().Ad_Status == 'Active'
+            && isOwner(existing().ownerUid)
+            && incoming().Ad_Status == 'Expired'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['Ad_Status', 'updatedAt'])
+          )
+          // Action 2: Any signed-in member reports violating active ad
+          || (
+            existing().Ad_Status == 'Active'
+            && incoming().Ad_Status == 'Reported_Removed'
+            && incoming().reportedBy == request.auth.uid
+            && incoming().reportReason in ['Nudity', 'Sexual Content', 'Profanity / Bad Language']
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'Ad_Status', 'reportedBy', 'reportReason', 'updatedAt'
+            ])
+            && existsAfter(/databases/$(database)/documents/reports/$(adId + '_' + request.auth.uid))
+          )
+        );
+
+      allow delete: if false;
+    }
+
+    // Moderation Reports (Reporter or Admin)
+    match /reports/{reportId} {
+      allow get: if isSignedIn()
+        && isValidId(reportId)
+        && (existing().reporterUid == request.auth.uid || isAdmin());
+      allow list: if isSignedIn()
+        && (existing().reporterUid == request.auth.uid || isAdmin());
+      allow create: if isSignedIn()
+        && isValidId(reportId)
+        && isValidReport(incoming())
+        && incoming().reportId == reportId
+        && incoming().reporterUid == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+  }
+}
