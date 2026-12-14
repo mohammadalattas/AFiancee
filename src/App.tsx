@@ -24,6 +24,7 @@ import {
   checkIsAdmin,
   DEFAULT_PAYPAL_CONFIG,
   fetchActiveAdvertisements,
+  firebaseInitError,
   getMyProfile,
   subscribeAuth,
   subscribePayPalConfig,
@@ -376,6 +377,11 @@ function AppShell() {
         </nav>
 
         <main className="relative z-10 flex-1 min-w-0 px-4 sm:px-8 lg:px-10 py-8 pb-24 md:pb-12 max-w-[1200px] w-full">
+          {firebaseInitError && (
+            <div className="mb-6 rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/30 px-4 py-3 text-xs text-amber-900 dark:text-amber-200">
+              {firebaseInitError}
+            </div>
+          )}
           {activeTab === 'discover' && (
             <DiscoveryView
               lang={lang}

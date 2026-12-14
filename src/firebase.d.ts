@@ -153,6 +153,7 @@ export function expireAdvertisement(adId: string): Promise<void>;
 export function reportAdvertisement(adId: string, reason: ReportReason, details?: string): Promise<void>;
 export function deleteUserAccount(uid: string): Promise<void>;
 
+export const firebaseInitError: string;
 export const PRIMARY_ADMIN_EMAIL: string;
 export const DEFAULT_PAYPAL_CONFIG: import('./types').PayPalConfig;
 

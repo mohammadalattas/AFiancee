@@ -21,11 +21,19 @@ export default defineConfig(({mode}) => {
     }
   }
 
-  const pick = (key: string, fallback = '') =>
-    process.env[key] || env[key] || fallback;
+  const pick = (key: string, fallback = '') => {
+    const raw = (process.env[key] ?? env[key] ?? fallback).trim();
+    if (
+      (raw.startsWith('"') && raw.endsWith('"')) ||
+      (raw.startsWith("'") && raw.endsWith("'"))
+    ) {
+      return raw.slice(1, -1).trim();
+    }
+    return raw;
+  };
 
   return {
-    base: '/',
+    base: './',
     plugins: [
       react(),
       tailwindcss(),

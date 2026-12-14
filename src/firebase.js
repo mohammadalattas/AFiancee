@@ -28,20 +28,41 @@ import {
   Timestamp,
   onSnapshot,
 } from 'firebase/firestore';
+const cleanEnv = (v) =>
+  String(v || '')
+    .trim()
+    .replace(/^(['"])(.*)\1$/, '$2')
+    .trim();
+
 const firebaseConfig = {
-  apiKey: import.meta.env.VITE_FIREBASE_API_KEY || '',
-  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN || '',
-  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID || '',
-  storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET || '',
-  messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID || '',
-  appId: import.meta.env.VITE_FIREBASE_APP_ID || '',
-  firestoreDatabaseId: import.meta.env.VITE_FIREBASE_DATABASE_ID || '(default)',
+  apiKey: cleanEnv(import.meta.env.VITE_FIREBASE_API_KEY),
+  authDomain: cleanEnv(import.meta.env.VITE_FIREBASE_AUTH_DOMAIN),
+  projectId: cleanEnv(import.meta.env.VITE_FIREBASE_PROJECT_ID),
+  storageBucket: cleanEnv(import.meta.env.VITE_FIREBASE_STORAGE_BUCKET),
+  messagingSenderId: cleanEnv(import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID),
+  appId: cleanEnv(import.meta.env.VITE_FIREBASE_APP_ID),
+  firestoreDatabaseId: cleanEnv(import.meta.env.VITE_FIREBASE_DATABASE_ID) || '(default)',
 };
 
-const app = initializeApp(firebaseConfig);
-export const auth = getAuth(app);
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+export let firebaseInitError = '';
+let app = null;
+export let auth = null;
+export let db = null;
 export const googleProvider = new GoogleAuthProvider();
+
+try {
+  if (!firebaseConfig.apiKey || !firebaseConfig.projectId) {
+    firebaseInitError =
+      'Firebase configuration secrets (VITE_FIREBASE_API_KEY, VITE_FIREBASE_PROJECT_ID) are missing or empty.';
+  } else {
+    app = initializeApp(firebaseConfig);
+    auth = getAuth(app);
+    db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+  }
+} catch (error) {
+  firebaseInitError =
+    error instanceof Error ? error.message : 'Unable to initialize Firebase configuration.';
+}
 
 export const OperationType = Object.freeze({
   CREATE: 'create',
@@ -56,13 +77,13 @@ export function handleFirestoreError(error, operationType, path) {
   const errInfo = {
     error: error instanceof Error ? error.message : String(error),
     authInfo: {
-      userId: auth.currentUser?.uid ?? null,
-      email: auth.currentUser?.email ?? null,
-      emailVerified: auth.currentUser?.emailVerified ?? null,
-      isAnonymous: auth.currentUser?.isAnonymous ?? null,
-      tenantId: auth.currentUser?.tenantId ?? null,
+      userId: auth?.currentUser?.uid ?? null,
+      email: auth?.currentUser?.email ?? null,
+      emailVerified: auth?.currentUser?.emailVerified ?? null,
+      isAnonymous: auth?.currentUser?.isAnonymous ?? null,
+      tenantId: auth?.currentUser?.tenantId ?? null,
       providerInfo:
-        auth.currentUser?.providerData?.map((provider) => ({
+        auth?.currentUser?.providerData?.map((provider) => ({
           providerId: provider.providerId,
           email: provider.email,
         })) || [],
@@ -75,6 +96,7 @@ export function handleFirestoreError(error, operationType, path) {
 }
 
 async function testConnection() {
+  if (!db) return;
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));
   } catch (error) {
@@ -141,6 +163,10 @@ export function timestampToMs(ts) {
 }
 
 export function subscribeAuth(callback) {
+  if (!auth) {
+    callback(null);
+    return () => {};
+  }
   return onAuthStateChanged(auth, callback);
 }
 
@@ -192,26 +218,27 @@ export async function getPlatformStats() {
 }
 
 export function subscribePlatformStats(onData) {
-  const path = 'counters/platform';
+  const fallback = {
+    nextMaritalSeq: 1000,
+    Total_Users: 0,
+    Active_Users: 0,
+    Total_Advertisements: 0,
+    Active_Advertisements: 0,
+    Total_Proposals: 0,
+    Active_Commitments: 0,
+  };
+  if (!db) {
+    onData(fallback);
+    return () => {};
+  }
   return onSnapshot(
     doc(db, 'counters', 'platform'),
     (snap) => {
-      if (snap.exists()) {
-        onData(snap.data());
-      } else {
-        onData({
-          nextMaritalSeq: 1000,
-          Total_Users: 0,
-          Active_Users: 0,
-          Total_Advertisements: 0,
-          Active_Advertisements: 0,
-          Total_Proposals: 0,
-          Active_Commitments: 0,
-        });
-      }
+      onData(snap.exists() ? snap.data() : fallback);
     },
     (error) => {
-      handleFirestoreError(error, OperationType.GET, path);
+      console.warn('Unable to subscribe to platform counters:', error?.message || error);
+      onData(fallback);
     }
   );
 }
@@ -588,6 +615,9 @@ export async function updateSecurityQuestionAndAnswer(uid, registeredEmail, ques
 }
 
 export async function fetchDiscoveryProfiles({ filters = {}, pageSize = 16, cursor = null } = {}) {
+  if (!db) {
+    return { items: [], nextCursor: null, hasMore: false };
+  }
   const path = 'profiles';
   try {
     const constraints = [
@@ -1013,6 +1043,9 @@ export async function fetchMyCommitments(uid, pageSize = 16, cursor = null) {
 }
 
 export async function fetchActiveAdvertisements(pageSize = 24, cursor = null) {
+  if (!db) {
+    return { items: [], nextCursor: null, hasMore: false };
+  }
   const path = 'advertisements';
   try {
     const constraints = [where('Ad_Status', '==', 'Active')];
@@ -1378,6 +1411,7 @@ export const DEFAULT_PAYPAL_CONFIG = {
 };
 
 export async function checkIsAdmin() {
+  if (!auth || !db) return false;
   const user = auth.currentUser;
   if (!user || !user.email || !user.emailVerified) return false;
   const email = user.email.trim().toLowerCase();
@@ -1502,6 +1536,7 @@ function normalizePayPalConfig(raw) {
 }
 
 export async function getPayPalConfig() {
+  if (!db) return DEFAULT_PAYPAL_CONFIG;
   try {
     const snap = await getDoc(doc(db, 'config', 'paypal'));
     return snap.exists() ? normalizePayPalConfig(snap.data()) : DEFAULT_PAYPAL_CONFIG;
@@ -1511,6 +1546,10 @@ export async function getPayPalConfig() {
 }
 
 export function subscribePayPalConfig(onData) {
+  if (!db) {
+    onData(DEFAULT_PAYPAL_CONFIG);
+    return () => {};
+  }
   return onSnapshot(
     doc(db, 'config', 'paypal'),
     (snap) => {
