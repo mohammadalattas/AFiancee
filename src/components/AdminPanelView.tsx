@@ -132,9 +132,37 @@ export function AdminPanelView({
     const parsed = parsePayPalEmbedCode(part1Code, val);
     if (parsed.hostedButtonId) {
       setHostedButtonId(parsed.hostedButtonId);
-      if (parsed.fallbackCheckoutUrl) {
-        setFallbackCheckoutUrl(parsed.fallbackCheckoutUrl);
+      setFallbackCheckoutUrl(
+        parsed.fallbackCheckoutUrl ||
+          `https://www.paypal.com/ncp/payment/${encodeURIComponent(parsed.hostedButtonId)}`
+      );
+    }
+  };
+
+  const handleHostedButtonIdChange = (val: string) => {
+    setHostedButtonId(val);
+    const cleanId = val.trim();
+    if (cleanId) {
+      setPart2Code(formatPayPalPart2Snippet(cleanId));
+      if (!fallbackCheckoutUrl || /\/ncp\/payment\//i.test(fallbackCheckoutUrl)) {
+        setFallbackCheckoutUrl(`https://www.paypal.com/ncp/payment/${encodeURIComponent(cleanId)}`);
       }
+    }
+  };
+
+  const handleSdkClientIdChange = (val: string) => {
+    setSdkClientId(val);
+    const cleanClient = val.trim();
+    if (cleanClient) {
+      setPart1Code(formatPayPalPart1Snippet(cleanClient, currency || 'USD'));
+    }
+  };
+
+  const handleCurrencyChange = (val: string) => {
+    const cleanCurrency = val.toUpperCase();
+    setCurrency(cleanCurrency);
+    if (sdkClientId.trim()) {
+      setPart1Code(formatPayPalPart1Snippet(sdkClientId.trim(), cleanCurrency || 'USD'));
     }
   };
 
@@ -143,14 +171,15 @@ export function AdminPanelView({
     setBusy(true);
     setFeedback(null);
     try {
-      const parsed = parsePayPalEmbedCode(part1Code, part2Code);
-      const finalButtonId = parsed.hostedButtonId || hostedButtonId;
-      const finalClientId = parsed.sdkClientId || sdkClientId;
-      const finalCurrency = parsed.currency || currency;
+      const finalButtonId = hostedButtonId.trim();
+      const finalClientId = sdkClientId.trim();
+      const finalCurrency = (currency || 'USD').trim().toUpperCase();
+      const cleanFallback = fallbackCheckoutUrl.trim();
+      const ncpMatch = cleanFallback.match(/\/ncp\/payment\/([A-Za-z0-9_-]+)/i);
       const finalFallback =
-        fallbackCheckoutUrl ||
-        parsed.fallbackCheckoutUrl ||
-        `https://www.paypal.com/ncp/payment/${encodeURIComponent(finalButtonId)}`;
+        !cleanFallback || (ncpMatch && ncpMatch[1] !== finalButtonId)
+          ? `https://www.paypal.com/ncp/payment/${encodeURIComponent(finalButtonId)}`
+          : cleanFallback;
 
       await savePayPalConfig({
         hostedButtonId: finalButtonId,
@@ -159,6 +188,9 @@ export function AdminPanelView({
         amountUsd: Number(amountUsd) || 20,
         fallbackCheckoutUrl: finalFallback,
       });
+      setPart1Code(formatPayPalPart1Snippet(finalClientId, finalCurrency));
+      setPart2Code(formatPayPalPart2Snippet(finalButtonId));
+      setFallbackCheckoutUrl(finalFallback);
       setFeedback({
         type: 'ok',
         text:
@@ -177,6 +209,16 @@ export function AdminPanelView({
   };
 
   const handleResetPayPalDefaults = () => {
+    if (!DEFAULT_PAYPAL_CONFIG.hostedButtonId || !DEFAULT_PAYPAL_CONFIG.sdkClientId) {
+      setFeedback({
+        type: 'err',
+        text:
+          lang === 'ar'
+            ? 'متغيرات البيئة الافتراضية لـ PayPal غير مضبوطة بعد. أدخل كود PayPal الجديد مباشرة أعلاه ثم احفظ.'
+            : 'Environment PayPal defaults (VITE_PAYPAL_*) are not set yet. Paste your new Part 1 & Part 2 codes or Hosted Button ID above and click Save.',
+      });
+      return;
+    }
     setHostedButtonId(DEFAULT_PAYPAL_CONFIG.hostedButtonId);
     setSdkClientId(DEFAULT_PAYPAL_CONFIG.sdkClientId);
     setCurrency(DEFAULT_PAYPAL_CONFIG.currency);
@@ -375,6 +417,14 @@ export function AdminPanelView({
             </p>
           </div>
 
+          {paypalConfig.hostedButtonId === 'HZV945S8NXFGU' && (
+            <div className="text-xs px-4 py-3 rounded-lg border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/30 text-amber-900 dark:text-amber-200">
+              {lang === 'ar'
+                ? 'تنبيه: ما زال معرف الزر القديم ($100 — HZV945S8NXFGU) محفوظاً في قاعدة البيانات. استبدل Part 2 أو Hosted Button ID أدناه بمعرف زر الـ 20 دولار الجديد ثم اضغط حفظ وتطبيق.'
+                : 'Notice: The old $100 Hosted Button ID (HZV945S8NXFGU) is currently saved in Firestore. Paste your new $20 Part 2 snippet or replace Hosted Button ID below and click "Save & Apply PayPal Codes".'}
+            </div>
+          )}
+
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 p-4 rounded-xl border border-stone-200 dark:border-zinc-800 bg-[#FBF9F5] dark:bg-[#0D0E11]">
             <label className="block space-y-1.5 text-xs font-medium">
               <span>{lang === 'ar' ? 'كود PayPal — الجزء 1 (<head> SDK)' : 'PayPal Part 1 Code (<head> SDK <script>)'}</span>
@@ -408,7 +458,7 @@ export function AdminPanelView({
                 type="text"
                 required
                 value={hostedButtonId}
-                onChange={(e) => setHostedButtonId(e.target.value)}
+                onChange={(e) => handleHostedButtonIdChange(e.target.value)}
                 className="w-full px-3 py-2 text-sm rounded-lg border border-stone-300 dark:border-zinc-700 bg-[#FBF9F5] dark:bg-[#0D0E11] font-mono"
               />
             </label>
@@ -430,7 +480,7 @@ export function AdminPanelView({
                 required
                 maxLength={10}
                 value={currency}
-                onChange={(e) => setCurrency(e.target.value.toUpperCase())}
+                onChange={(e) => handleCurrencyChange(e.target.value)}
                 className="w-full px-3 py-2 text-sm rounded-lg border border-stone-300 dark:border-zinc-700 bg-[#FBF9F5] dark:bg-[#0D0E11]"
               />
             </label>
@@ -442,7 +492,7 @@ export function AdminPanelView({
               type="text"
               required
               value={sdkClientId}
-              onChange={(e) => setSdkClientId(e.target.value)}
+              onChange={(e) => handleSdkClientIdChange(e.target.value)}
               className="w-full px-3 py-2 text-sm rounded-lg border border-stone-300 dark:border-zinc-700 bg-[#FBF9F5] dark:bg-[#0D0E11] font-mono"
             />
           </label>

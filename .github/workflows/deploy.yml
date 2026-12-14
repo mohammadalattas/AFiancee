@@ -2,7 +2,7 @@ name: Deploy A Fiancee to GitHub Pages
 
 on:
   push:
-    branches: ["main"]
+    branches: ["main", "master"]
   workflow_dispatch:
 
 permissions:
@@ -26,6 +26,16 @@ jobs:
         with:
           node-version: "20"
 
+      - name: Verify required repository secrets
+        env:
+          VITE_FIREBASE_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
+          VITE_FIREBASE_PROJECT_ID: ${{ secrets.VITE_FIREBASE_PROJECT_ID }}
+        run: |
+          if [ -z "$VITE_FIREBASE_API_KEY" ] || [ -z "$VITE_FIREBASE_PROJECT_ID" ]; then
+            echo "::error::Missing required GitHub Repository Secrets (VITE_FIREBASE_API_KEY, VITE_FIREBASE_PROJECT_ID). Add all 13 VITE_* secrets under Settings -> Secrets and variables -> Actions, then re-run this workflow."
+            exit 1
+          fi
+
       - name: Install dependencies
         run: |
           if [ -f package-lock.json ]; then
@@ -33,6 +43,9 @@ jobs:
           else
             npm install
           fi
+
+      - name: Type-check application
+        run: npm run lint
 
       - name: Build production bundle
         env:
@@ -50,6 +63,16 @@ jobs:
           VITE_PAYPAL_CURRENCY: ${{ secrets.VITE_PAYPAL_CURRENCY }}
           VITE_PAYPAL_CHECKOUT_URL: ${{ secrets.VITE_PAYPAL_CHECKOUT_URL }}
         run: npm run build
+
+      - name: Prepare GitHub Pages SPA assets
+        run: |
+          cp dist/index.html dist/404.html
+          touch dist/.nojekyll
+
+      - name: Setup GitHub Pages
+        uses: actions/configure-pages@v5
+        with:
+          enablement: true
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3

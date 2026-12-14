@@ -93,6 +93,7 @@ export function SponsoredCardsView({
 
   const t = UI_TEXT[lang];
   const containerId = `paypal-container-${paypalConfig.hostedButtonId}`;
+  const isDeprecatedButton = paypalConfig.hostedButtonId === 'HZV945S8NXFGU';
   const requestReady = title.trim().length >= 2 && note.trim().length >= 2;
 
   const saveDraft = useCallback((next: PendingAdDraft) => {
@@ -226,6 +227,16 @@ export function SponsoredCardsView({
 
   // Trigger 2: Render configured PayPal Hosted Button & listen for PayPal completion signal
   useEffect(() => {
+    if (isDeprecatedButton) {
+      setPaypalState('blocked');
+      setPaypalMsg(
+        lang === 'ar'
+          ? 'تم إيقاف زر الدفع القديم ($100 — HZV945S8NXFGU). يرجى من المسؤول تحديث زر PayPal بقيمة $20 من لوحة الإدارة ← زر PayPal.'
+          : 'The old $100 PayPal button (HZV945S8NXFGU) is disabled. Please update the PayPal Hosted Button ID to your $20 button in Admin Panel -> PayPal Button (or set VITE_PAYPAL_HOSTED_BUTTON_ID in Secrets).'
+      );
+      return;
+    }
+
     let mounted = true;
     let cleanupMsg: (() => void) | undefined;
     setPaypalState('loading');
@@ -284,6 +295,7 @@ export function SponsoredCardsView({
     };
   }, [
     containerId,
+    isDeprecatedButton,
     paypalConfig.hostedButtonId,
     paypalConfig.sdkClientId,
     paypalConfig.currency,
@@ -498,15 +510,17 @@ export function SponsoredCardsView({
               </div>
             )}
 
-            <div id={containerId} className="relative z-0 min-h-[48px]" />
+            {!isDeprecatedButton && <div id={containerId} className="relative z-0 min-h-[48px]" />}
 
             {paypalState === 'blocked' && (
               <div className="space-y-2 text-xs text-stone-600 dark:text-zinc-400">
-                <p>{t.paypalBlockedFallback}</p>
+                {!isDeprecatedButton && <p>{t.paypalBlockedFallback}</p>}
                 {paypalMsg && (
-                  <p className="text-stone-500 dark:text-zinc-500">{paypalMsg}</p>
+                  <p className={isDeprecatedButton ? 'text-amber-700 dark:text-amber-300 font-medium' : 'text-stone-500 dark:text-zinc-500'}>
+                    {paypalMsg}
+                  </p>
                 )}
-                {paypalConfig.fallbackCheckoutUrl && (
+                {!isDeprecatedButton && paypalConfig.fallbackCheckoutUrl && (
                   <a
                     href={paypalConfig.fallbackCheckoutUrl}
                     target="_blank"

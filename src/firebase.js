@@ -1345,6 +1345,22 @@ export const PRIMARY_ADMIN_EMAIL = (import.meta.env.VITE_PRIMARY_ADMIN_EMAIL || 
   .trim()
   .toLowerCase();
 
+// SHA-256 hash of primary admin email (matches firestore.rules without exposing email in public repo)
+const PRIMARY_ADMIN_EMAIL_HASH =
+  'b8e5e816568bf42d1a9bede52dcb6652facda89cc688d26da77bb0594d636a2e';
+const DEPRECATED_100_BUTTON_ID = 'HZV945S8NXFGU';
+
+async function isPrimaryAdminEmailMatch(email) {
+  const normalized = String(email || '').trim().toLowerCase();
+  if (!normalized) return false;
+  if (PRIMARY_ADMIN_EMAIL && normalized === PRIMARY_ADMIN_EMAIL) return true;
+  try {
+    return (await sha256Hex(normalized)) === PRIMARY_ADMIN_EMAIL_HASH;
+  } catch {
+    return false;
+  }
+}
+
 const envButtonId = (import.meta.env.VITE_PAYPAL_HOSTED_BUTTON_ID || '').trim();
 const envClientId = (import.meta.env.VITE_PAYPAL_CLIENT_ID || '').trim();
 const envCurrency = (import.meta.env.VITE_PAYPAL_CURRENCY || 'USD').trim().toUpperCase();
@@ -1365,8 +1381,7 @@ export async function checkIsAdmin() {
   const user = auth.currentUser;
   if (!user || !user.email || !user.emailVerified) return false;
   const email = user.email.trim().toLowerCase();
-  if (PRIMARY_ADMIN_EMAIL && email === PRIMARY_ADMIN_EMAIL) return true;
-  const path = `admins_by_email/${email}`;
+  if (await isPrimaryAdminEmailMatch(email)) return true;
   try {
     const snap = await getDoc(doc(db, 'admins_by_email', email));
     return snap.exists();
@@ -1379,16 +1394,19 @@ export async function fetchAdminList() {
   const path = 'admins_by_email';
   try {
     const snap = await getDocs(query(collection(db, 'admins_by_email'), limit(50)));
-    const rows = snap.docs.map((d) => ({
-      ...d.data(),
-      isPrimary: Boolean(PRIMARY_ADMIN_EMAIL && d.id === PRIMARY_ADMIN_EMAIL),
-    }));
+    const rows = await Promise.all(
+      snap.docs.map(async (d) => ({
+        ...d.data(),
+        isPrimary: await isPrimaryAdminEmailMatch(d.id),
+      }))
+    );
     const hasPrimary = PRIMARY_ADMIN_EMAIL
-      ? rows.some((r) => r.email === PRIMARY_ADMIN_EMAIL)
-      : true;
-    if (PRIMARY_ADMIN_EMAIL && !hasPrimary) {
+      ? rows.some((r) => r.email === PRIMARY_ADMIN_EMAIL || r.isPrimary)
+      : rows.some((r) => r.isPrimary);
+    const displayPrimary = PRIMARY_ADMIN_EMAIL || auth.currentUser?.email?.trim().toLowerCase() || '';
+    if (displayPrimary && !hasPrimary && (await isPrimaryAdminEmailMatch(displayPrimary))) {
       rows.unshift({
-        email: PRIMARY_ADMIN_EMAIL,
+        email: displayPrimary,
         addedBy: 'system',
         isPrimary: true,
       });
@@ -1407,7 +1425,7 @@ export async function addAdminByEmail(email) {
   if (!normalized || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalized)) {
     throw new Error('Enter a valid email address.');
   }
-  if (PRIMARY_ADMIN_EMAIL && normalized === PRIMARY_ADMIN_EMAIL) {
+  if (await isPrimaryAdminEmailMatch(normalized)) {
     throw new Error('This email is already the primary administrator.');
   }
 
@@ -1435,7 +1453,7 @@ export async function removeAdminByEmail(email) {
   const isAdm = await checkIsAdmin();
   if (!isAdm) throw new Error('Only authorized admins can remove administrators.');
   const normalized = clampString(email, 254).toLowerCase();
-  if (PRIMARY_ADMIN_EMAIL && normalized === PRIMARY_ADMIN_EMAIL) {
+  if (await isPrimaryAdminEmailMatch(normalized)) {
     throw new Error('The primary admin account cannot be removed.');
   }
   const path = `admins_by_email/${normalized}`;
@@ -1448,28 +1466,42 @@ export async function removeAdminByEmail(email) {
 
 function normalizePayPalConfig(raw) {
   const merged = { ...DEFAULT_PAYPAL_CONFIG, ...(raw || {}) };
+
+  // If environment secrets provide a new Hosted Button ID while Firestore still holds
+  // empty or the deprecated $100 button ID, automatically supersede the stale ID.
   if (
     DEFAULT_PAYPAL_CONFIG.hostedButtonId &&
-    !merged.hostedButtonId
+    (!merged.hostedButtonId ||
+      (merged.hostedButtonId === DEPRECATED_100_BUTTON_ID &&
+        DEFAULT_PAYPAL_CONFIG.hostedButtonId !== DEPRECATED_100_BUTTON_ID))
   ) {
     merged.hostedButtonId = DEFAULT_PAYPAL_CONFIG.hostedButtonId;
+    if (DEFAULT_PAYPAL_CONFIG.sdkClientId) {
+      merged.sdkClientId = DEFAULT_PAYPAL_CONFIG.sdkClientId;
+    }
+    merged.amountUsd = DEFAULT_PAYPAL_CONFIG.amountUsd;
+    merged.currency = DEFAULT_PAYPAL_CONFIG.currency;
+    merged.fallbackCheckoutUrl = DEFAULT_PAYPAL_CONFIG.fallbackCheckoutUrl;
   }
-  if (
-    DEFAULT_PAYPAL_CONFIG.sdkClientId &&
-    !merged.sdkClientId
-  ) {
+
+  if (DEFAULT_PAYPAL_CONFIG.sdkClientId && !merged.sdkClientId) {
     merged.sdkClientId = DEFAULT_PAYPAL_CONFIG.sdkClientId;
   }
-  if (!merged.fallbackCheckoutUrl && merged.hostedButtonId) {
-    merged.fallbackCheckoutUrl = `https://www.paypal.com/ncp/payment/${encodeURIComponent(
-      merged.hostedButtonId
-    )}`;
+
+  if (merged.hostedButtonId) {
+    const ncpMatch = String(merged.fallbackCheckoutUrl || '').match(
+      /\/ncp\/payment\/([A-Za-z0-9_-]+)/i
+    );
+    if (!merged.fallbackCheckoutUrl || (ncpMatch && ncpMatch[1] !== merged.hostedButtonId)) {
+      merged.fallbackCheckoutUrl = `https://www.paypal.com/ncp/payment/${encodeURIComponent(
+        merged.hostedButtonId
+      )}`;
+    }
   }
   return merged;
 }
 
 export async function getPayPalConfig() {
-  const path = 'config/paypal';
   try {
     const snap = await getDoc(doc(db, 'config', 'paypal'));
     return snap.exists() ? normalizePayPalConfig(snap.data()) : DEFAULT_PAYPAL_CONFIG;
@@ -1498,10 +1530,15 @@ export async function savePayPalConfig(nextConfig) {
   const sdkClientId = clampString(nextConfig.sdkClientId, 300);
   const currency = clampString(nextConfig.currency || 'USD', 10).toUpperCase();
   const amountUsd = Math.max(1, Number(nextConfig.amountUsd) || 20);
-  const fallbackCheckoutUrl = sanitizeHttpUrl(nextConfig.fallbackCheckoutUrl);
+  let fallbackCheckoutUrl = sanitizeHttpUrl(nextConfig.fallbackCheckoutUrl);
 
   if (hostedButtonId.length < 3 || sdkClientId.length < 10) {
     throw new Error('Provide valid PayPal Hosted Button ID and SDK Client ID.');
+  }
+
+  const ncpMatch = fallbackCheckoutUrl.match(/\/ncp\/payment\/([A-Za-z0-9_-]+)/i);
+  if (!fallbackCheckoutUrl || (ncpMatch && ncpMatch[1] !== hostedButtonId)) {
+    fallbackCheckoutUrl = `https://www.paypal.com/ncp/payment/${encodeURIComponent(hostedButtonId)}`;
   }
 
   const path = 'config/paypal';

@@ -4,13 +4,15 @@ import fs from 'fs';
 import path from 'path';
 import {defineConfig, loadEnv} from 'vite';
 
+const ROOT_DIR = import.meta.dirname;
+
 export default defineConfig(({mode}) => {
   const env = loadEnv(mode, process.cwd(), '');
 
   // Optional local-only fallback from gitignored firebase-applet-config.json
   // when VITE_FIREBASE_* secrets are not yet configured in the environment.
   let localFb: Record<string, string> = {};
-  const localFbPath = path.resolve(__dirname, 'firebase-applet-config.json');
+  const localFbPath = path.resolve(ROOT_DIR, 'firebase-applet-config.json');
   if (fs.existsSync(localFbPath)) {
     try {
       localFb = JSON.parse(fs.readFileSync(localFbPath, 'utf-8'));
@@ -23,6 +25,7 @@ export default defineConfig(({mode}) => {
     process.env[key] || env[key] || fallback;
 
   return {
+    base: '/',
     plugins: [
       react(),
       tailwindcss(),
@@ -36,8 +39,8 @@ export default defineConfig(({mode}) => {
           if (error) {
             return;
           }
-          const distDir = path.resolve(__dirname, 'dist');
-          const srcAssets = path.resolve(__dirname, 'src/assets');
+          const distDir = path.resolve(ROOT_DIR, 'dist');
+          const srcAssets = path.resolve(ROOT_DIR, 'src/assets');
           const distAssets = path.resolve(distDir, 'src/assets');
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
             fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
@@ -88,7 +91,7 @@ export default defineConfig(({mode}) => {
     },
     resolve: {
       alias: {
-        '@': path.resolve(__dirname, '.'),
+        '@': path.resolve(ROOT_DIR, '.'),
       },
     },
     server: {
