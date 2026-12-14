@@ -76,6 +76,8 @@ function AppShell() {
   const [stats, setStats] = useState<PlatformStats>(DEFAULT_STATS);
   const [ads, setAds] = useState<SponsoredAd[]>([]);
   const [paypalConfig, setPaypalConfig] = useState<PayPalConfig>(DEFAULT_PAYPAL_CONFIG);
+  const [preselectedSponsorTarget, setPreselectedSponsorTarget] =
+    useState<MemberProfile | null>(null);
 
   const t = UI_TEXT[lang];
 
@@ -119,7 +121,7 @@ function AppShell() {
 
   const refreshAds = useCallback(async () => {
     try {
-      const res = await fetchActiveAdvertisements(24, null);
+      const res = await fetchActiveAdvertisements(100, null);
       setAds(res.items);
     } catch {
       // handled gracefully
@@ -392,6 +394,10 @@ function AppShell() {
               onRequireSignIn={() => handleSelectTab('account')}
               onAdRemoved={handleAdRemoved}
               onProposalSent={() => {}}
+              onSponsorMember={(member) => {
+                setPreselectedSponsorTarget(member);
+                handleSelectTab('sponsored');
+              }}
             />
           )}
 
@@ -412,6 +418,7 @@ function AppShell() {
               paypalConfig={paypalConfig}
               currentUserProfile={currentUserProfile}
               currentUid={authUser?.uid ?? null}
+              preselectedTarget={preselectedSponsorTarget}
               onRequireSignIn={() => handleSelectTab('account')}
               onAdsChanged={refreshAds}
               onAdRemoved={handleAdRemoved}

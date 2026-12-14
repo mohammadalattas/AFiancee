@@ -3,6 +3,7 @@ import { CheckCircle2, ExternalLink } from 'lucide-react';
 import type { Language, MemberProfile, PayPalConfig, SponsoredAd } from '../types';
 import {
   expireAdvertisement,
+  fetchDiscoveryProfiles,
   fetchMyAdvertisements,
   publishAdvertisement,
   timestampToMs,
@@ -22,6 +23,7 @@ interface SponsoredCardsViewProps {
   paypalConfig: PayPalConfig;
   currentUserProfile: MemberProfile | null;
   currentUid: string | null;
+  preselectedTarget?: MemberProfile | null;
   onRequireSignIn: () => void;
   onAdsChanged: () => void;
   onAdRemoved: (adId: string) => void;
@@ -31,6 +33,7 @@ const DRAFT_KEY = 'af_pending_ad_draft';
 const VERIFIED_PAYMENT_KEY = 'af_verified_paypal_tx';
 
 interface PendingAdDraft {
+  targetProfileUid: string;
   title: string;
   note: string;
   mediaType: 'auto' | 'youtube' | 'youtube_short' | 'video' | 'image';
@@ -43,6 +46,7 @@ function readDraft(): PendingAdDraft {
     if (raw) {
       const parsed = JSON.parse(raw);
       return {
+        targetProfileUid: typeof parsed.targetProfileUid === 'string' ? parsed.targetProfileUid : '',
         title: typeof parsed.title === 'string' ? parsed.title : '',
         note: typeof parsed.note === 'string' ? parsed.note : '',
         mediaType: parsed.mediaType || 'auto',
@@ -52,7 +56,7 @@ function readDraft(): PendingAdDraft {
   } catch {
     // ignore storage errors
   }
-  return { title: '', note: '', mediaType: 'auto', mediaUrl: '' };
+  return { targetProfileUid: '', title: '', note: '', mediaType: 'auto', mediaUrl: '' };
 }
 
 function readVerifiedTx(): string {
@@ -69,6 +73,7 @@ export function SponsoredCardsView({
   paypalConfig,
   currentUserProfile,
   currentUid,
+  preselectedTarget = null,
   onRequireSignIn,
   onAdsChanged,
   onAdRemoved,
@@ -76,6 +81,11 @@ export function SponsoredCardsView({
   const initialDraft = readDraft();
   const [paypalState, setPaypalState] = useState<'loading' | 'ready' | 'blocked'>('loading');
   const [paypalMsg, setPaypalMsg] = useState('');
+  const [targetProfileUid, setTargetProfileUid] = useState<string>(
+    preselectedTarget?.uid || initialDraft.targetProfileUid || currentUid || ''
+  );
+  const [memberChoices, setMemberChoices] = useState<MemberProfile[]>([]);
+  const [targetSearch, setTargetSearch] = useState('');
   const [title, setTitle] = useState(initialDraft.title);
   const [note, setNote] = useState(initialDraft.note);
   const [mediaType, setMediaType] = useState<'auto' | 'youtube' | 'youtube_short' | 'video' | 'image'>(
@@ -88,13 +98,45 @@ export function SponsoredCardsView({
   const [myAds, setMyAds] = useState<SponsoredAd[]>([]);
 
   const autoPublishTriggeredRef = useRef(false);
-  const latestFormRef = useRef({ title, note, mediaType, mediaUrl });
-  latestFormRef.current = { title, note, mediaType, mediaUrl };
+  const latestFormRef = useRef({ targetProfileUid, title, note, mediaType, mediaUrl });
+  latestFormRef.current = { targetProfileUid, title, note, mediaType, mediaUrl };
 
   const t = UI_TEXT[lang];
   const containerId = `paypal-container-${paypalConfig.hostedButtonId}`;
   const isDeprecatedButton = paypalConfig.hostedButtonId === 'HZV945S8NXFGU';
   const requestReady = title.trim().length >= 2 && note.trim().length >= 2;
+
+  useEffect(() => {
+    if (preselectedTarget?.uid) {
+      setTargetProfileUid(preselectedTarget.uid);
+    }
+  }, [preselectedTarget]);
+
+  useEffect(() => {
+    if (!targetProfileUid && currentUid) {
+      setTargetProfileUid(currentUid);
+    }
+  }, [currentUid, targetProfileUid]);
+
+  useEffect(() => {
+    let active = true;
+    fetchDiscoveryProfiles({ pageSize: 100 })
+      .then((res) => {
+        if (!active) return;
+        const list = [...res.items];
+        if (currentUserProfile && !list.some((m) => m.uid === currentUserProfile.uid)) {
+          list.unshift(currentUserProfile);
+        }
+        if (preselectedTarget && !list.some((m) => m.uid === preselectedTarget.uid)) {
+          list.unshift(preselectedTarget);
+        }
+        setMemberChoices(list);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [currentUserProfile, preselectedTarget]);
 
   const saveDraft = useCallback((next: PendingAdDraft) => {
     try {
@@ -115,11 +157,12 @@ export function SponsoredCardsView({
   }, []);
 
   useEffect(() => {
-    saveDraft({ title, note, mediaType, mediaUrl });
-  }, [title, note, mediaType, mediaUrl, saveDraft]);
+    saveDraft({ targetProfileUid, title, note, mediaType, mediaUrl });
+  }, [targetProfileUid, title, note, mediaType, mediaUrl, saveDraft]);
 
   const executePublish = useCallback(
     async (opts: {
+      cardTargetUid: string;
       cardTitle: string;
       cardNote: string;
       cardMediaType: 'auto' | 'youtube' | 'youtube_short' | 'video' | 'image';
@@ -146,7 +189,7 @@ export function SponsoredCardsView({
       try {
         await publishAdvertisement({
           ownerProfile: currentUserProfile,
-          targetProfileUid: currentUid,
+          targetProfileUid: opts.cardTargetUid || currentUid,
           title: opts.cardTitle,
           note: opts.cardNote,
           mediaType: opts.cardMediaType,
@@ -208,6 +251,7 @@ export function SponsoredCardsView({
     if (current.title.trim().length >= 2 && current.note.trim().length >= 2) {
       autoPublishTriggeredRef.current = true;
       executePublish({
+        cardTargetUid: current.targetProfileUid || currentUid,
         cardTitle: current.title,
         cardNote: current.note,
         cardMediaType: current.mediaType,
@@ -258,6 +302,7 @@ export function SponsoredCardsView({
             currentUserProfile?.Account_Status === 'Active'
           ) {
             executePublish({
+              cardTargetUid: current.targetProfileUid || currentUid,
               cardTitle: current.title,
               cardNote: current.note,
               cardMediaType: current.mediaType,
@@ -330,6 +375,7 @@ export function SponsoredCardsView({
       return;
     }
     await executePublish({
+      cardTargetUid: targetProfileUid || currentUid || '',
       cardTitle: title,
       cardNote: note,
       cardMediaType: mediaType,
@@ -342,6 +388,18 @@ export function SponsoredCardsView({
     await expireAdvertisement(adId);
     onAdsChanged();
   };
+
+  const filteredMemberChoices = memberChoices.filter((m) => {
+    const q = targetSearch.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      m.Full_Name.toLowerCase().includes(q) ||
+      m.Marital_Status_ID.toLowerCase().includes(q) ||
+      m.City.toLowerCase().includes(q)
+    );
+  });
+
+  const selectedTargetMember = memberChoices.find((m) => m.uid === targetProfileUid);
 
   return (
     <div className="space-y-10 max-w-5xl">
@@ -389,6 +447,57 @@ export function SponsoredCardsView({
         )}
 
         <form onSubmit={handleConfirmPublish} className="space-y-5">
+          {/* Target Member Card Selector */}
+          <div className="p-4 rounded-xl border border-stone-200 dark:border-zinc-800 bg-[#FBF9F5] dark:bg-[#0D0E11] space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-semibold">
+                {lang === 'ar'
+                  ? 'اختر بطاقة العضو في صفحة البحث لإضافة الإعلان تحتها (يدعم شرائح متعددة)'
+                  : 'Choose Member Card in Look for Match (supports multiple card slides per user)'}
+              </span>
+              {selectedTargetMember && (
+                <span className="text-[11px] font-medium text-[#8B5E2A] dark:text-[#D8B882]">
+                  {selectedTargetMember.Full_Name} · {selectedTargetMember.Marital_Status_ID}
+                </span>
+              )}
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <input
+                type="text"
+                value={targetSearch}
+                onChange={(e) => setTargetSearch(e.target.value)}
+                placeholder={
+                  lang === 'ar'
+                    ? 'ابحث باسم العضو أو AF-1001...'
+                    : 'Filter members by name, AF-ID, or city...'
+                }
+                className="w-full px-3 py-2 text-xs rounded-lg border border-stone-300 dark:border-zinc-700 bg-white dark:bg-[#14161B]"
+              />
+              <select
+                value={targetProfileUid}
+                onChange={(e) => setTargetProfileUid(e.target.value)}
+                className="w-full px-3 py-2 text-xs rounded-lg border border-stone-300 dark:border-zinc-700 bg-white dark:bg-[#14161B]"
+              >
+                {filteredMemberChoices.length === 0 ? (
+                  <option value={targetProfileUid || currentUid || ''}>
+                    {currentUserProfile
+                      ? `${currentUserProfile.Full_Name} (${currentUserProfile.Marital_Status_ID})`
+                      : lang === 'ar'
+                      ? 'ملفك الشخصي'
+                      : 'Your Own Card'}
+                  </option>
+                ) : (
+                  filteredMemberChoices.map((m) => (
+                    <option key={m.uid} value={m.uid}>
+                      {m.Full_Name} · {m.Marital_Status_ID} ({m.City}, {m.Country})
+                      {m.uid === currentUid ? (lang === 'ar' ? ' [أنت]' : ' [You]') : ''}
+                    </option>
+                  ))
+                )}
+              </select>
+            </div>
+          </div>
+
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <label className="block space-y-1 text-xs font-medium">
               <span>{lang === 'ar' ? 'عنوان البطاقة الممولة' : 'Sponsored Card Title'}</span>
@@ -526,7 +635,7 @@ export function SponsoredCardsView({
                     target="_blank"
                     rel="noopener noreferrer"
                     onClick={() => {
-                      saveDraft({ title, note, mediaType, mediaUrl });
+                      saveDraft({ targetProfileUid, title, note, mediaType, mediaUrl });
                     }}
                     className="inline-flex items-center gap-1.5 text-xs font-medium text-[#8B5E2A] dark:text-[#D8B882] hover:underline"
                   >
@@ -576,6 +685,7 @@ export function SponsoredCardsView({
             {myAds.map((ad) => {
               const startStr = new Date(timestampToMs(ad.Start_Date)).toLocaleDateString();
               const endStr = new Date(timestampToMs(ad.End_Date)).toLocaleDateString();
+              const targetMember = memberChoices.find((m) => m.uid === ad.targetProfileUid);
               return (
                 <div
                   key={ad.adId}
@@ -589,6 +699,15 @@ export function SponsoredCardsView({
                       <span>
                         {startStr} – {endStr}
                       </span>
+                      {targetMember && (
+                        <>
+                          <span className="mx-1.5" aria-hidden="true">·</span>
+                          <span>
+                            {lang === 'ar' ? 'على بطاقة: ' : 'On card: '}
+                            {targetMember.Full_Name} ({targetMember.Marital_Status_ID})
+                          </span>
+                        </>
+                      )}
                     </div>
                   </div>
                   {ad.Ad_Status === 'Active' && (

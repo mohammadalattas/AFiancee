@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Search, SlidersHorizontal, Video } from 'lucide-react';
+import { Megaphone, Search, SlidersHorizontal, Video } from 'lucide-react';
 import type {
   DiscoveryFilters,
   Language,
@@ -9,6 +9,7 @@ import type {
 } from '../types';
 import { fetchDiscoveryProfiles } from '../firebase.js';
 import { UI_TEXT } from '../content/i18n';
+import { MemberSponsoredSlides } from './MemberSponsoredSlides';
 import { ProfileAvatar, ProfilePhotoFrame } from './ProfileAvatar';
 import { ProfileModal } from './ProfileModal';
 import { SponsoredCarousel } from './SponsoredCarousel';
@@ -23,6 +24,7 @@ interface DiscoveryViewProps {
   onRequireSignIn: () => void;
   onAdRemoved: (adId: string) => void;
   onProposalSent: () => void;
+  onSponsorMember?: (member: MemberProfile) => void;
 }
 
 const INITIAL_FILTERS: DiscoveryFilters = {
@@ -48,6 +50,7 @@ export function DiscoveryView({
   onRequireSignIn,
   onAdRemoved,
   onProposalSent,
+  onSponsorMember,
 }: DiscoveryViewProps) {
   const [filters, setFilters] = useState<DiscoveryFilters>(INITIAL_FILTERS);
   const [showFilters, setShowFilters] = useState(true);
@@ -364,9 +367,19 @@ export function DiscoveryView({
                   <p className="text-sm text-stone-600 dark:text-zinc-300 leading-relaxed line-clamp-3">
                     {member.Who_They_Are}
                   </p>
+
+                  <MemberSponsoredSlides
+                    memberUid={member.uid}
+                    ads={ads}
+                    lang={lang}
+                    currentUid={currentUid}
+                    compact={true}
+                    onRequireSignIn={onRequireSignIn}
+                    onAdRemoved={onAdRemoved}
+                  />
                 </div>
 
-                <div className="pt-4 border-t border-stone-200 dark:border-zinc-800 flex items-center justify-between gap-3">
+                <div className="pt-4 border-t border-stone-200 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-2.5">
                   <div className="flex items-center gap-2 text-xs text-stone-500 dark:text-zinc-400 tabular-nums">
                     <span>
                       {member.Active_Commitments}/{member.Max_Commitments}{' '}
@@ -397,13 +410,30 @@ export function DiscoveryView({
                     )}
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => setSelectedProfile(member)}
-                    className="px-4 py-2 text-xs font-medium rounded-lg bg-[#1C1917] text-[#FBF9F5] dark:bg-[#E7D8B9] dark:text-[#14161B] hover:opacity-90 transition-opacity whitespace-nowrap shrink-0"
-                  >
-                    {t.viewProfile}
-                  </button>
+                  <div className="flex items-center gap-2">
+                    {onSponsorMember && (
+                      <button
+                        type="button"
+                        onClick={() => onSponsorMember(member)}
+                        title={
+                          lang === 'ar'
+                            ? 'إضافة بطاقة ممولة على ملف هذا العضو'
+                            : 'Add sponsored card to this user card'
+                        }
+                        className="inline-flex items-center gap-1 px-3 py-2 text-xs font-medium rounded-lg border border-stone-200 dark:border-zinc-700 hover:bg-stone-100 dark:hover:bg-zinc-800 transition-colors whitespace-nowrap shrink-0"
+                      >
+                        <Megaphone className="w-3.5 h-3.5 text-[#8B5E2A] dark:text-[#D8B882]" />
+                        <span>{lang === 'ar' ? '+ بطاقة' : '+ Card'}</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setSelectedProfile(member)}
+                      className="px-4 py-2 text-xs font-medium rounded-lg bg-[#1C1917] text-[#FBF9F5] dark:bg-[#E7D8B9] dark:text-[#14161B] hover:opacity-90 transition-opacity whitespace-nowrap shrink-0"
+                    >
+                      {t.viewProfile}
+                    </button>
+                  </div>
                 </div>
               </article>
             ))}
@@ -430,6 +460,12 @@ export function DiscoveryView({
           currentUserProfile={currentUserProfile}
           currentUid={currentUid}
           lang={lang}
+          ads={ads}
+          onAdRemoved={onAdRemoved}
+          onSponsorMember={(m) => {
+            setSelectedProfile(null);
+            onSponsorMember?.(m);
+          }}
           onClose={() => setSelectedProfile(null)}
           onRequireSignIn={() => {
             setSelectedProfile(null);

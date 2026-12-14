@@ -172,6 +172,7 @@ export function adminUpdateAdStatus(
   adId: string,
   nextStatus: 'Active' | 'Expired' | 'Reported_Removed'
 ): Promise<void>;
+export function adminDeleteAdPermanently(adId: string): Promise<void>;
 export function fetchAdminUsers(): Promise<MemberProfile[]>;
 export function adminModerateUser(
   uid: string,

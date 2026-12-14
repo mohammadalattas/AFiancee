@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
-import { X, Send } from 'lucide-react';
-import type { Language, MemberProfile, ProfileIntention } from '../types';
+import { Megaphone, Send, X } from 'lucide-react';
+import type { Language, MemberProfile, ProfileIntention, SponsoredAd } from '../types';
 import { getProfileContact, sendProposal } from '../firebase.js';
+import { MemberSponsoredSlides } from './MemberSponsoredSlides';
 import { ProfileAvatar, ProfilePhotoFrame } from './ProfileAvatar';
 import { VideoEmbed } from './VideoEmbed';
 
@@ -10,6 +11,9 @@ interface ProfileModalProps {
   currentUserProfile: MemberProfile | null;
   currentUid: string | null;
   lang: Language;
+  ads?: SponsoredAd[];
+  onAdRemoved?: (adId: string) => void;
+  onSponsorMember?: (member: MemberProfile) => void;
   onClose: () => void;
   onRequireSignIn: () => void;
   onProposalSent: () => void;
@@ -20,6 +24,9 @@ export function ProfileModal({
   currentUserProfile,
   currentUid,
   lang,
+  ads = [],
+  onAdRemoved,
+  onSponsorMember,
   onClose,
   onRequireSignIn,
   onProposalSent,
@@ -131,14 +138,26 @@ export function ProfileModal({
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close modal"
-            className="p-2 rounded-lg border border-stone-200 dark:border-zinc-700 hover:bg-stone-100 dark:hover:bg-zinc-800 transition-colors"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          <div className="flex items-center gap-2">
+            {onSponsorMember && (
+              <button
+                type="button"
+                onClick={() => onSponsorMember(profile)}
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg border border-stone-200 dark:border-zinc-700 hover:bg-stone-100 dark:hover:bg-zinc-800 transition-colors whitespace-nowrap shrink-0"
+              >
+                <Megaphone className="w-3.5 h-3.5 text-[#8B5E2A] dark:text-[#D8B882]" />
+                <span>{lang === 'ar' ? '+ إضافة بطاقة ممولة' : '+ Add Sponsored Card'}</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close modal"
+              className="p-2 rounded-lg border border-stone-200 dark:border-zinc-700 hover:bg-stone-100 dark:hover:bg-zinc-800 transition-colors"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
         </div>
 
         {/* Capacity & Stats */}
@@ -270,6 +289,17 @@ export function ProfileModal({
             )}
           </div>
         </div>
+
+        {/* Member Sponsored Card Slides */}
+        <MemberSponsoredSlides
+          memberUid={profile.uid}
+          ads={ads}
+          lang={lang}
+          currentUid={currentUid}
+          compact={false}
+          onRequireSignIn={onRequireSignIn}
+          onAdRemoved={(adId) => onAdRemoved?.(adId)}
+        />
 
         {/* Private Proposal Form */}
         {currentUid !== profile.uid && (

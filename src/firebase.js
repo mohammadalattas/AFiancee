@@ -1042,7 +1042,7 @@ export async function fetchMyCommitments(uid, pageSize = 16, cursor = null) {
   }
 }
 
-export async function fetchActiveAdvertisements(pageSize = 24, cursor = null) {
+export async function fetchActiveAdvertisements(pageSize = 100, cursor = null) {
   if (!db) {
     return { items: [], nextCursor: null, hasMore: false };
   }
@@ -1615,7 +1615,7 @@ export async function fetchAdminAllAds() {
   if (!isAdm) throw new Error('Admin access required.');
   const path = 'advertisements';
   try {
-    const snap = await getDocs(query(collection(db, 'advertisements'), limit(50)));
+    const snap = await getDocs(query(collection(db, 'advertisements'), limit(100)));
     return snap.docs
       .map((d) => d.data())
       .sort((a, b) => timestampToMs(b.createdAt) - timestampToMs(a.createdAt));
@@ -1639,6 +1639,15 @@ export async function adminUpdateAdStatus(adId, nextStatus) {
       if (!adSnap.exists()) throw new Error('Advertisement not found.');
       const ad = adSnap.data();
       if (ad.Ad_Status === nextStatus) return;
+
+      if (nextStatus === 'Active') {
+        const endMs = timestampToMs(ad.End_Date);
+        if (endMs > 0 && Date.now() > endMs) {
+          throw new Error(
+            'This advertisement has already passed its 30-day month-end date and cannot be restored as active.'
+          );
+        }
+      }
 
       tx.update(adRef, {
         Ad_Status: nextStatus,
@@ -1666,7 +1675,50 @@ export async function adminUpdateAdStatus(adId, nextStatus) {
       }
     });
   } catch (error) {
+    if (error instanceof Error && error.message.includes('30-day month-end')) {
+      throw error;
+    }
     handleFirestoreError(error, OperationType.UPDATE, `advertisements/${adId}`);
+  }
+}
+
+export async function adminDeleteAdPermanently(adId) {
+  const isAdm = await checkIsAdmin();
+  if (!isAdm) throw new Error('Admin access required.');
+
+  const adRef = doc(db, 'advertisements', adId);
+  const counterRef = doc(db, 'counters', 'platform');
+  try {
+    await runTransaction(db, async (tx) => {
+      const [adSnap, counterSnap] = await Promise.all([tx.get(adRef), tx.get(counterRef)]);
+      if (!adSnap.exists()) return;
+      const ad = adSnap.data();
+
+      tx.delete(adRef);
+
+      if (counterSnap.exists() && ad.Ad_Status === 'Active') {
+        const currentCounters = counterSnap.data();
+        tx.update(counterRef, {
+          Active_Advertisements: Math.max(
+            0,
+            Number(currentCounters.Active_Advertisements || 0) - 1
+          ),
+          updatedAt: serverTimestamp(),
+        });
+      }
+    });
+
+    // Clean up any report records linked to the permanently deleted ad
+    try {
+      const repSnap = await getDocs(
+        query(collection(db, 'reports'), where('adId', '==', adId), limit(50))
+      );
+      await Promise.all(repSnap.docs.map((d) => deleteDoc(d.ref)));
+    } catch {
+      // non-fatal cleanup
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `advertisements/${adId}`);
   }
 }
 

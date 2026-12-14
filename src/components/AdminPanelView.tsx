@@ -10,6 +10,7 @@ import type {
 } from '../types';
 import {
   addAdminByEmail,
+  adminDeleteAdPermanently,
   adminModerateUser,
   adminUpdateAdStatus,
   DEFAULT_PAYPAL_CONFIG,
@@ -26,6 +27,7 @@ import {
   formatPayPalPart2Snippet,
   parsePayPalEmbedCode,
 } from '../utils/paypal';
+import { VideoEmbed } from './VideoEmbed';
 
 interface AdminPanelViewProps {
   lang: Language;
@@ -64,6 +66,8 @@ export function AdminPanelView({
   // Moderation state
   const [reports, setReports] = useState<ReportRecord[]>([]);
   const [allAds, setAllAds] = useState<SponsoredAd[]>([]);
+  const [adFilter, setAdFilter] = useState<'all' | 'reported' | 'active'>('all');
+  const [confirmDeleteAdId, setConfirmDeleteAdId] = useState<string | null>(null);
   const [users, setUsers] = useState<MemberProfile[]>([]);
   const [userSearch, setUserSearch] = useState('');
 
@@ -288,7 +292,11 @@ export function AdminPanelView({
       setFeedback({
         type: 'ok',
         text:
-          lang === 'ar'
+          status === 'Active'
+            ? lang === 'ar'
+              ? 'تمت إعادة الإعلان حتى نهاية شهره الأصلي.'
+              : 'Advertisement restored until its month-end expiration date.'
+            : lang === 'ar'
             ? `تم تحديث حالة الإعلان إلى ${status}.`
             : `Advertisement status updated to ${status}.`,
       });
@@ -296,6 +304,31 @@ export function AdminPanelView({
       setFeedback({
         type: 'err',
         text: err instanceof Error ? err.message : 'Unable to update ad status.',
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDeleteAdPermanently = async (adId: string) => {
+    setBusy(true);
+    setFeedback(null);
+    try {
+      await adminDeleteAdPermanently(adId);
+      setConfirmDeleteAdId(null);
+      await loadAdminData();
+      onDataUpdated();
+      setFeedback({
+        type: 'ok',
+        text:
+          lang === 'ar'
+            ? 'تم حذف الإعلان نهائياً من النظام.'
+            : 'Advertisement permanently deleted.',
+      });
+    } catch (err) {
+      setFeedback({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Unable to delete advertisement permanently.',
       });
     } finally {
       setBusy(false);
@@ -598,15 +631,64 @@ export function AdminPanelView({
         </div>
       )}
 
-      {section === 'moderation' && (
+      {section === 'moderation' && (() => {
+        const reportedAds = allAds.filter((a) => a.Ad_Status === 'Reported_Removed');
+        const activeAdsCount = allAds.filter((a) => a.Ad_Status === 'Active').length;
+        const displayedAds =
+          adFilter === 'reported'
+            ? reportedAds
+            : adFilter === 'active'
+            ? allAds.filter((a) => a.Ad_Status === 'Active')
+            : allAds;
+
+        return (
         <div className="space-y-8">
           {/* Reported Ads & Sponsored Queue */}
           <section className="space-y-4">
-            <h2 className="font-display text-xl font-semibold">
-              {lang === 'ar'
-                ? `البلاغات والإعلانات (${allAds.length})`
-                : `Reported & Sponsored Advertisements (${allAds.length})`}
-            </h2>
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+              <h2 className="font-display text-xl font-semibold">
+                {lang === 'ar'
+                  ? `البلاغات والإعلانات المزالة والنشطة (${allAds.length})`
+                  : `Reported, Removed & Sponsored Ads (${allAds.length})`}
+              </h2>
+              <div className="inline-flex items-center p-1 rounded-lg bg-[#F4F0E8] dark:bg-[#1B1E25] border border-stone-200 dark:border-zinc-800 self-start">
+                <button
+                  type="button"
+                  onClick={() => setAdFilter('all')}
+                  className={`px-3 py-1 text-xs font-medium rounded-md transition-colors ${
+                    adFilter === 'all'
+                      ? 'bg-white dark:bg-[#14161B] text-[#1C1917] dark:text-[#F4F1EA] shadow-sm'
+                      : 'text-stone-600 dark:text-zinc-400'
+                  }`}
+                >
+                  {lang === 'ar' ? `الكل (${allAds.length})` : `All (${allAds.length})`}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAdFilter('reported')}
+                  className={`px-3 py-1 text-xs font-medium rounded-md transition-colors ${
+                    adFilter === 'reported'
+                      ? 'bg-white dark:bg-[#14161B] text-rose-700 dark:text-rose-400 shadow-sm'
+                      : 'text-stone-600 dark:text-zinc-400'
+                  }`}
+                >
+                  {lang === 'ar'
+                    ? `المزالة / المبلّغ عنها (${reportedAds.length})`
+                    : `Removed / Reported (${reportedAds.length})`}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAdFilter('active')}
+                  className={`px-3 py-1 text-xs font-medium rounded-md transition-colors ${
+                    adFilter === 'active'
+                      ? 'bg-white dark:bg-[#14161B] text-emerald-700 dark:text-emerald-400 shadow-sm'
+                      : 'text-stone-600 dark:text-zinc-400'
+                  }`}
+                >
+                  {lang === 'ar' ? `النشطة (${activeAdsCount})` : `Active (${activeAdsCount})`}
+                </button>
+              </div>
+            </div>
 
             {reports.length > 0 && (
               <div className="rounded-xl border border-stone-200 dark:border-zinc-800 bg-white dark:bg-[#14161B] divide-y divide-stone-200 dark:divide-zinc-800">
@@ -626,50 +708,179 @@ export function AdminPanelView({
               </div>
             )}
 
-            <div className="space-y-3">
-              {allAds.map((ad) => (
-                <div
-                  key={ad.adId}
-                  className="p-5 rounded-xl border border-stone-200 dark:border-zinc-800 bg-white dark:bg-[#14161B] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4"
-                >
-                  <div className="space-y-1 min-w-0">
-                    <div className="font-semibold text-sm truncate">{ad.title}</div>
-                    <div className="text-xs text-stone-500 dark:text-zinc-400 tabular-nums">
-                      <span>{ad.advertiserName}</span>
-                      <span className="mx-1.5" aria-hidden="true">·</span>
-                      <span>{ad.Ad_Status}</span>
-                      {ad.reportReason && (
-                        <>
-                          <span className="mx-1.5" aria-hidden="true">·</span>
-                          <span className="text-rose-700 dark:text-rose-400">{ad.reportReason}</span>
-                        </>
+            <div className="space-y-4">
+              {displayedAds.length === 0 ? (
+                <div className="p-6 rounded-xl border border-stone-200 dark:border-zinc-800 bg-white dark:bg-[#14161B] text-xs text-stone-500 dark:text-zinc-400">
+                  {lang === 'ar' ? 'لا توجد إعلانات في هذا التصنيف.' : 'No advertisements in this view.'}
+                </div>
+              ) : (
+                displayedAds.map((ad) => {
+                  const endMs = timestampToMs(ad.End_Date);
+                  const endDateStr = endMs
+                    ? new Date(endMs).toLocaleDateString(lang === 'ar' ? 'ar-EG' : 'en-US', {
+                        month: 'short',
+                        day: 'numeric',
+                        year: 'numeric',
+                      })
+                    : '';
+                  const withinMonth = endMs === 0 || Date.now() <= endMs;
+                  const targetMember = users.find((u) => u.uid === ad.targetProfileUid);
+                  const adReports = reports.filter((r) => r.adId === ad.adId);
+
+                  return (
+                    <div
+                      key={ad.adId}
+                      className={`p-5 rounded-xl border bg-white dark:bg-[#14161B] space-y-4 ${
+                        ad.Ad_Status === 'Reported_Removed'
+                          ? 'border-rose-300 dark:border-rose-900/70'
+                          : 'border-stone-200 dark:border-zinc-800'
+                      }`}
+                    >
+                      <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
+                        <div className="space-y-1.5 min-w-0">
+                          <div className="font-semibold text-sm">{ad.title}</div>
+                          <div className="text-xs text-stone-500 dark:text-zinc-400 tabular-nums flex flex-wrap items-center gap-x-2 gap-y-1">
+                            <span>
+                              {lang === 'ar' ? 'الراعي: ' : 'Sponsor: '}
+                              {ad.advertiserName} ({ad.advertiserMaritalId})
+                            </span>
+                            {targetMember && (
+                              <>
+                                <span aria-hidden="true">·</span>
+                                <span>
+                                  {lang === 'ar' ? 'على بطاقة: ' : 'Target Card: '}
+                                  {targetMember.Full_Name} ({targetMember.Marital_Status_ID})
+                                </span>
+                              </>
+                            )}
+                            <span aria-hidden="true">·</span>
+                            <span
+                              className={
+                                ad.Ad_Status === 'Reported_Removed'
+                                  ? 'text-rose-700 dark:text-rose-400 font-semibold'
+                                  : ad.Ad_Status === 'Active'
+                                  ? 'text-emerald-700 dark:text-emerald-400 font-semibold'
+                                  : ''
+                              }
+                            >
+                              {ad.Ad_Status}
+                            </span>
+                            {endDateStr && (
+                              <>
+                                <span aria-hidden="true">·</span>
+                                <span>
+                                  {lang === 'ar'
+                                    ? `نهاية الشهر: ${endDateStr}`
+                                    : `Month ends: ${endDateStr}`}
+                                </span>
+                              </>
+                            )}
+                            {ad.reportReason && (
+                              <>
+                                <span aria-hidden="true">·</span>
+                                <span className="text-rose-700 dark:text-rose-400 font-medium">
+                                  {ad.reportReason}
+                                </span>
+                              </>
+                            )}
+                          </div>
+                          <p className="text-xs text-stone-600 dark:text-zinc-300 leading-relaxed whitespace-pre-line">
+                            {ad.note}
+                          </p>
+                          {adReports.length > 0 && (
+                            <div className="text-[11px] text-rose-700 dark:text-rose-400 space-y-0.5">
+                              {adReports.map((r) => (
+                                <div key={r.reportId}>
+                                  {r.reason}
+                                  {r.details ? ` — ${r.details}` : ''}
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2 shrink-0">
+                          {ad.Ad_Status !== 'Active' && (
+                            <button
+                              type="button"
+                              disabled={busy || !withinMonth}
+                              title={
+                                withinMonth
+                                  ? lang === 'ar'
+                                    ? `استعادة حتى ${endDateStr}`
+                                    : `Restore active until ${endDateStr}`
+                                  : lang === 'ar'
+                                  ? 'انتهت مدة الـ 30 يوماً'
+                                  : '30-day period has expired'
+                              }
+                              onClick={() => handleAdStatus(ad.adId, 'Active')}
+                              className="px-3 py-1.5 text-xs font-medium rounded-lg border border-emerald-300 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/30 disabled:opacity-45 disabled:cursor-not-allowed whitespace-nowrap"
+                            >
+                              {withinMonth
+                                ? lang === 'ar'
+                                  ? `إرجاع حتى ${endDateStr || 'نهاية الشهر'}`
+                                  : `Restore Until ${endDateStr || 'Month End'}`
+                                : lang === 'ar'
+                                ? 'انتهى الشهر'
+                                : 'Month Expired'}
+                            </button>
+                          )}
+                          {ad.Ad_Status === 'Active' && (
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => handleAdStatus(ad.adId, 'Reported_Removed')}
+                              className="px-3 py-1.5 text-xs font-medium rounded-lg border border-amber-300 dark:border-amber-800 text-amber-800 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/30 whitespace-nowrap"
+                            >
+                              {lang === 'ar' ? 'إخفاء / إزالة مؤقتة' : 'Suspend / Remove'}
+                            </button>
+                          )}
+                          {confirmDeleteAdId === ad.adId ? (
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => handleDeleteAdPermanently(ad.adId)}
+                                className="px-3 py-1.5 text-xs font-medium rounded-lg bg-rose-700 text-white hover:bg-rose-800 whitespace-nowrap"
+                              >
+                                {lang === 'ar' ? 'تأكيد الحذف النهائي' : 'Confirm Permanent Delete'}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => setConfirmDeleteAdId(null)}
+                                className="px-2.5 py-1.5 text-xs rounded-lg border border-stone-300 dark:border-zinc-700"
+                              >
+                                {lang === 'ar' ? 'إلغاء' : 'Cancel'}
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => setConfirmDeleteAdId(ad.adId)}
+                              className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium rounded-lg border border-rose-300 dark:border-rose-800 text-rose-700 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 whitespace-nowrap"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                              <span>{lang === 'ar' ? 'حذف نهائي' : 'Remove Permanently'}</span>
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      {ad.mediaUrl && (
+                        <div className="max-w-md pt-2 border-t border-stone-200 dark:border-zinc-800">
+                          <VideoEmbed
+                            url={ad.mediaUrl}
+                            mediaType={ad.mediaType}
+                            title={ad.title}
+                          />
+                        </div>
                       )}
                     </div>
-                  </div>
-                  <div className="flex items-center gap-2 shrink-0">
-                    {ad.Ad_Status !== 'Active' && (
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => handleAdStatus(ad.adId, 'Active')}
-                        className="px-3 py-1.5 text-xs font-medium rounded-lg border border-stone-300 dark:border-zinc-700 hover:bg-stone-100 dark:hover:bg-zinc-800"
-                      >
-                        {lang === 'ar' ? 'إعادة تفعيل' : 'Restore Active'}
-                      </button>
-                    )}
-                    {ad.Ad_Status === 'Active' && (
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => handleAdStatus(ad.adId, 'Reported_Removed')}
-                        className="px-3 py-1.5 text-xs font-medium rounded-lg border border-rose-300 dark:border-rose-800 text-rose-700 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30"
-                      >
-                        {lang === 'ar' ? 'إزالة الإعلان' : 'Remove Ad'}
-                      </button>
-                    )}
-                  </div>
-                </div>
-              ))}
+                  );
+                })
+              )}
             </div>
           </section>
 
@@ -748,7 +959,8 @@ export function AdminPanelView({
             </div>
           </section>
         </div>
-      )}
+        );
+      })()}
     </div>
   );
 }
